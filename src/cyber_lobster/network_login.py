@@ -203,6 +203,9 @@ def ensure_encrypted_password(
         qs = detect_query_string()
     if not qs:
         logger.warning("⚠ 自动检测失败，回退默认值")
+        # 下面是结构示例，不是可用的真实抓包：地址用 RFC 5737 文档段、MAC 用 RFC 7042
+        # 文档段、交换机端口用占位符。wlanuserip 必须与当前客户端实际地址一致才可能
+        # 通过认证，所以这条兜底的作用是保持请求结构合法，而不是真的能登上。
         qs = (
             "wlanuserip%3D198.51.100.24"
             "%26wlanacname%3Dlogic"
