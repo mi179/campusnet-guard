@@ -23,18 +23,7 @@ from campusnet_guard.eportal.backoff import RetryPolicy
 from campusnet_guard.network import assess_connectivity
 from campusnet_guard.netpath import collect_host_path
 from campusnet_guard.startup import StartupError, disable_startup, enable_startup, get_startup_status
-
-NAVY = "#12324d"
-BG = "#e7eef2"
-CARD = "#ffffff"
-INK = "#1c2430"
-MUTED = "#5c6b7a"
-LINE = "#d5dee6"
-ONLINE = "#0f7b4a"
-OFFLINE = "#c05621"
-BUSY = "#1d4e89"
-PROBLEM = "#b42318"
-COLORS = {"online": ONLINE, "offline": OFFLINE, "busy": BUSY, "problem": PROBLEM}
+from campusnet_guard.theme import Palette, detect_appearance, palette_for
 
 
 def _font_family(root: tk.Misc) -> str:
@@ -52,8 +41,134 @@ def _font_family(root: tk.Misc) -> str:
     return str(tkfont.nametofont("TkDefaultFont").cget("family"))
 
 
+def _install_fonts(family: str) -> None:
+    for name, size in (("TkDefaultFont", 11), ("TkTextFont", 12), ("TkHeadingFont", 13)):
+        try:
+            tkfont.nametofont(name).configure(family=family, size=size)
+        except tk.TclError:
+            pass
+
+
+def _apply_theme(root: tk.Misc, palette: Palette, family: str) -> ttk.Style:
+    """clam 会听这些颜色。vista 和 aqua 会把自定义颜色丢掉。"""
+    style = ttk.Style(root)
+    if "clam" in style.theme_names():
+        style.theme_use("clam")
+    flat = [
+        ("Button.border", {"sticky": "nswe", "border": "1", "children": [
+            ("Button.padding", {"sticky": "nswe", "children": [
+                ("Button.label", {"sticky": "nswe"}),
+            ]}),
+        ]}),
+    ]
+    style.configure(".", background=palette.bg, foreground=palette.ink, font=(family, 11))
+    style.configure("TFrame", background=palette.bg)
+    style.configure("Card.TFrame", background=palette.card)
+    style.configure("Page.TLabel", background=palette.bg, foreground=palette.ink)
+    style.configure("Title.TLabel", background=palette.bg, foreground=palette.ink, font=(family, 26, "bold"))
+    style.configure("Subtle.TLabel", background=palette.bg, foreground=palette.muted, font=(family, 11))
+    style.configure("CardTitle.TLabel", background=palette.card, foreground=palette.ink, font=(family, 18, "bold"))
+    style.configure("Status.TLabel", background=palette.card, foreground=palette.ink, font=(family, 28, "bold"))
+    style.configure("CardMuted.TLabel", background=palette.card, foreground=palette.muted, font=(family, 12))
+    style.configure("CardInk.TLabel", background=palette.card, foreground=palette.ink, font=(family, 13))
+    style.configure("Field.TLabel", background=palette.card, foreground=palette.muted, font=(family, 11))
+    style.configure(
+        "Primary.TButton",
+        background=palette.accent,
+        foreground=palette.on_accent,
+        bordercolor=palette.accent,
+        lightcolor=palette.accent,
+        darkcolor=palette.accent,
+        padding=(14, 12),
+        font=(family, 13, "bold"),
+        focuscolor=palette.accent,
+    )
+    style.map(
+        "Primary.TButton",
+        background=[
+            ("pressed", palette.accent_press),
+            ("active", palette.accent_hover),
+            ("disabled", palette.line),
+        ],
+        foreground=[("disabled", palette.muted)],
+        bordercolor=[
+            ("pressed", palette.accent_press),
+            ("active", palette.accent_hover),
+            ("disabled", palette.line),
+        ],
+        lightcolor=[("pressed", palette.accent_press), ("active", palette.accent_hover), ("disabled", palette.line)],
+        darkcolor=[("pressed", palette.accent_press), ("active", palette.accent_hover), ("disabled", palette.line)],
+    )
+    style.configure(
+        "Secondary.TButton",
+        background=palette.card,
+        foreground=palette.ink,
+        bordercolor=palette.line,
+        lightcolor=palette.card,
+        darkcolor=palette.card,
+        padding=(14, 10),
+        font=(family, 12),
+        focuscolor=palette.card,
+    )
+    style.map(
+        "Secondary.TButton",
+        background=[("pressed", palette.line), ("active", palette.field), ("disabled", palette.card)],
+        bordercolor=[("active", palette.accent), ("pressed", palette.accent)],
+    )
+    style.layout("Primary.TButton", flat)
+    style.layout("Secondary.TButton", flat)
+    style.configure(
+        "TEntry",
+        fieldbackground=palette.field,
+        foreground=palette.ink,
+        bordercolor=palette.line,
+        lightcolor=palette.field,
+        darkcolor=palette.field,
+        padding=(12, 10),
+        insertcolor=palette.ink,
+    )
+    style.map(
+        "TEntry",
+        bordercolor=[("focus", palette.accent)],
+        lightcolor=[("focus", palette.field)],
+        darkcolor=[("focus", palette.field)],
+    )
+    style.configure(
+        "TCombobox",
+        fieldbackground=palette.field,
+        background=palette.card,
+        foreground=palette.ink,
+        bordercolor=palette.line,
+        lightcolor=palette.field,
+        darkcolor=palette.field,
+        arrowcolor=palette.ink,
+        padding=(12, 10),
+    )
+    style.map(
+        "TCombobox",
+        fieldbackground=[("readonly", palette.field)],
+        bordercolor=[("focus", palette.accent)],
+        arrowcolor=[("disabled", palette.muted)],
+    )
+    style.configure("TCheckbutton", background=palette.bg, foreground=palette.ink, font=(family, 12))
+    style.map("TCheckbutton", background=[("active", palette.bg)])
+    style.configure("Card.TCheckbutton", background=palette.card, foreground=palette.ink, font=(family, 12))
+    style.map("Card.TCheckbutton", background=[("active", palette.card)])
+    root.option_add("*TCombobox*Listbox.background", palette.field)
+    root.option_add("*TCombobox*Listbox.foreground", palette.ink)
+    root.option_add("*TCombobox*Listbox.font", (family, 12))
+    root.option_add("*TCombobox*Listbox.selectBackground", palette.accent)
+    root.option_add("*TCombobox*Listbox.selectForeground", palette.on_accent)
+    return style
+
+
 class CampusNetApp(tk.Tk):
-    def __init__(self, autostart: bool = False, start_checks: bool = True) -> None:
+    def __init__(
+        self,
+        autostart: bool = False,
+        start_checks: bool = True,
+        appearance: str | None = None,
+    ) -> None:
         super().__init__()
         self.autostart_mode = autostart
         self.cfg = load_config()
@@ -62,8 +177,11 @@ class CampusNetApp(tk.Tk):
         self.watch_thread: threading.Thread | None = None
         self.busy = False
         self._font = _font_family(self)
+        _install_fonts(self._font)
+        self.palette = palette_for(appearance if appearance is not None else detect_appearance())
         self.title(f"校园网守护 {__version__}")
-        self.configure(bg=BG)
+        self.configure(bg=self.palette.bg)
+        _apply_theme(self, self.palette, self._font)
         self._place_window()
         self._build()
         self._show_setup() if not self.cfg.has_accounts() else self._show_main()
@@ -76,72 +194,63 @@ class CampusNetApp(tk.Tk):
                 self.after(0, self.iconify)
 
     def _place_window(self) -> None:
-        width, height = 520, 640
+        width, height = 460, 680
         screen_w = self.winfo_screenwidth()
         screen_h = self.winfo_screenheight()
-        if screen_w < 560:
-            width = max(420, screen_w - 24)
-        if screen_h < 700:
-            height = max(520, screen_h - 48)
+        if screen_w < 500:
+            width = max(400, screen_w - 24)
+        if screen_h < 740:
+            height = max(560, screen_h - 48)
         x = max(0, (screen_w - width) // 2)
         y = max(12, (screen_h - height) // 3)
         self.geometry(f"{width}x{height}+{x}+{y}")
-        self.minsize(420, 520)
+        self.minsize(400, 560)
+
+    def _page(self, parent: tk.Misc) -> ttk.Frame:
+        page = ttk.Frame(parent, padding=(28, 26, 28, 24))
+        page.pack(fill="both", expand=True)
+        return page
+
+    def _card(self, parent: tk.Misc) -> ttk.Frame:
+        shell = tk.Frame(parent, bg=self.palette.line, highlightthickness=0, bd=0)
+        inner = ttk.Frame(shell, style="Card.TFrame", padding=(22, 20))
+        inner.pack(fill="both", expand=True, padx=1, pady=1)
+        shell.inner = inner  # type: ignore[attr-defined]
+        return shell
+
+    def _button(self, parent, text, command, primary=False):
+        style_name = "Primary.TButton" if primary else "Secondary.TButton"
+        return ttk.Button(parent, text=text, command=command, style=style_name)
 
     def _build(self) -> None:
-        self.header = tk.Frame(self, bg=NAVY, padx=22, pady=18)
-        self.header.pack(fill="x")
-        tk.Label(
-            self.header, text="校园网守护", bg=NAVY, fg="white",
-            font=(self._font, 22, "bold"),
-        ).pack(anchor="w")
-        tk.Label(
-            self.header, text="CampusNet Guard", bg=NAVY, fg="#c5d4e4",
-            font=(self._font, 11),
-        ).pack(anchor="w")
-
-        self.body = tk.Frame(self, bg=BG, padx=18, pady=16)
+        self.body = ttk.Frame(self)
         self.body.pack(fill="both", expand=True)
-        self.setup_frame = tk.Frame(self.body, bg=BG)
-        self.main_frame = tk.Frame(self.body, bg=BG)
+        self.setup_frame = ttk.Frame(self.body)
+        self.main_frame = ttk.Frame(self.body)
         self._build_setup()
         self._build_main()
 
-    def _card(self, parent: tk.Misc) -> tk.Frame:
-        outer = tk.Frame(parent, bg=BG)
-        card = tk.Frame(outer, bg=CARD, highlightbackground=LINE, highlightthickness=1, padx=18, pady=16)
-        card.pack(fill="both", expand=True)
-        outer.card = card  # type: ignore[attr-defined]
-        return outer
-
-    def _button(self, parent, text, command, primary=False):
-        bg = BUSY if primary else "#e8eef5"
-        fg = "white" if primary else NAVY
-        return tk.Button(
-            parent, text=text, command=command, bg=bg, fg=fg,
-            activebackground=NAVY if primary else LINE, activeforeground="white" if primary else INK,
-            relief="flat", bd=0, padx=14, pady=10, font=(self._font, 12, "bold"),
-            cursor="hand2",
-        )
-
-    def _entry(self, parent, variable, secret=False):
-        return tk.Entry(
-            parent, textvariable=variable, show="*" if secret else "",
-            relief="flat", bg="#f7fafc", fg=INK, insertbackground=INK,
-            highlightthickness=1, highlightbackground=LINE, highlightcolor=BUSY,
-            font=(self._font, 12),
-        )
+    def _heading(self, parent: ttk.Frame, eyebrow: str) -> None:
+        row = ttk.Frame(parent)
+        row.pack(fill="x")
+        ttk.Label(row, text="校园网守护", style="Title.TLabel").pack(side="left", anchor="w")
+        ttk.Label(row, text=__version__, style="Subtle.TLabel").pack(side="right", anchor="e", pady=(10, 0))
+        ttk.Label(parent, text=eyebrow, style="Subtle.TLabel").pack(anchor="w", pady=(2, 0))
 
     def _build_setup(self) -> None:
-        card_wrap = self._card(self.setup_frame)
-        card_wrap.pack(fill="both", expand=True)
-        card = card_wrap.card  # type: ignore[attr-defined]
-        tk.Label(card, text="第一次使用", bg=CARD, fg=INK, font=(self._font, 16, "bold")).pack(anchor="w")
-        tk.Label(
+        page = self._page(self.setup_frame)
+        self._heading(page, "CampusNet Guard")
+        shell = self._card(page)
+        shell.pack(fill="x", pady=(22, 0))
+        card = shell.inner  # type: ignore[attr-defined]
+        ttk.Label(card, text="第一次使用", style="CardTitle.TLabel").pack(anchor="w")
+        ttk.Label(
             card,
             text="填写学号、密码和运营商。验证会向门户做一次真实登录，只有门户返回 success 并且外网探测通过才会保存。",
-            bg=CARD, fg=MUTED, font=(self._font, 10), wraplength=420, justify="left",
-        ).pack(anchor="w", pady=(6, 14))
+            style="CardMuted.TLabel",
+            wraplength=360,
+            justify="left",
+        ).pack(anchor="w", pady=(8, 18))
         self.setup_user = tk.StringVar()
         self.setup_password = tk.StringVar()
         self.setup_service = tk.StringVar(value="电信")
@@ -150,51 +259,63 @@ class CampusNetApp(tk.Tk):
             ("学号", self.setup_user, False),
             ("密码", self.setup_password, True),
         ):
-            tk.Label(card, text=label, bg=CARD, fg=MUTED, font=(self._font, 10)).pack(anchor="w")
-            self._entry(card, variable, secret).pack(fill="x", pady=(2, 10), ipady=6)
-        tk.Label(card, text="运营商", bg=CARD, fg=MUTED, font=(self._font, 10)).pack(anchor="w")
-        service = ttk.Combobox(card, textvariable=self.setup_service, state="readonly",
-                               values=["电信", "移动", "联通", "校园网"], font=(self._font, 12))
-        service.pack(fill="x", pady=(2, 14), ipady=3)
+            ttk.Label(card, text=label, style="Field.TLabel").pack(anchor="w")
+            ttk.Entry(card, textvariable=variable, show="*" if secret else "", font=(self._font, 13)).pack(
+                fill="x", pady=(6, 14),
+            )
+        ttk.Label(card, text="运营商", style="Field.TLabel").pack(anchor="w")
+        ttk.Combobox(
+            card, textvariable=self.setup_service, state="readonly",
+            values=["电信", "移动", "联通", "校园网"], font=(self._font, 13),
+        ).pack(fill="x", pady=(6, 20))
         self.setup_button = self._button(card, "验证并保存", self._verify_setup, primary=True)
         self.setup_button.pack(fill="x")
-        self.setup_message = tk.Label(card, text="", bg=CARD, fg=PROBLEM, font=(self._font, 10),
-                                      wraplength=420, justify="left")
-        self.setup_message.pack(anchor="w", pady=(10, 0))
+        self.setup_message = ttk.Label(
+            card, text="", style="CardMuted.TLabel", wraplength=360, justify="left",
+        )
+        self.setup_message.pack(anchor="w", pady=(14, 0))
 
     def _build_main(self) -> None:
-        card_wrap = self._card(self.main_frame)
-        card_wrap.pack(fill="both", expand=True)
-        card = card_wrap.card  # type: ignore[attr-defined]
-        top = tk.Frame(card, bg=CARD)
-        top.pack(fill="x")
-        self.status_dot = tk.Canvas(top, width=18, height=18, bg=CARD, highlightthickness=0)
-        self.status_dot.pack(side="left", padx=(0, 8))
-        self._dot = self.status_dot.create_oval(2, 2, 16, 16, fill=OFFLINE, outline="")
+        page = self._page(self.main_frame)
+        self._heading(page, "CampusNet Guard")
+        shell = tk.Frame(page, bg=self.palette.line, highlightthickness=0, bd=0)
+        shell.pack(fill="x", pady=(22, 0))
+        row = tk.Frame(shell, bg=self.palette.card, highlightthickness=0, bd=0)
+        row.pack(fill="both", expand=True, padx=1, pady=1)
+        self.status_bar = tk.Frame(row, bg=self.palette.offline, width=6, highlightthickness=0, bd=0)
+        self.status_bar.pack(side="left", fill="y")
+        self.status_bar.pack_propagate(False)
+        body = ttk.Frame(row, style="Card.TFrame", padding=(20, 18, 22, 18))
+        body.pack(side="left", fill="both", expand=True)
         self.status_var = tk.StringVar(value="离线")
-        tk.Label(top, textvariable=self.status_var, bg=CARD, fg=INK, font=(self._font, 20, "bold")).pack(side="left")
+        self.status_label = ttk.Label(body, textvariable=self.status_var, style="Status.TLabel")
+        self.status_label.pack(anchor="w")
         self.reason_var = tk.StringVar(value="还没有检测")
-        tk.Label(card, textvariable=self.reason_var, bg=CARD, fg=MUTED, font=(self._font, 11),
-                 wraplength=430, justify="left").pack(anchor="w", pady=(10, 8))
+        ttk.Label(
+            body, textvariable=self.reason_var, style="CardMuted.TLabel", wraplength=340, justify="left",
+        ).pack(anchor="w", pady=(8, 14))
+        tk.Frame(body, bg=self.palette.line, height=1, highlightthickness=0, bd=0).pack(fill="x")
         self.account_var = tk.StringVar(value="")
-        tk.Label(card, textvariable=self.account_var, bg=CARD, fg=INK, font=(self._font, 12)).pack(anchor="w", pady=(0, 16))
-        actions = tk.Frame(card, bg=CARD)
-        actions.pack(fill="x")
+        ttk.Label(body, textvariable=self.account_var, style="CardInk.TLabel").pack(anchor="w", pady=(14, 2))
+
+        actions = ttk.Frame(page)
+        actions.pack(fill="x", pady=(18, 0))
         actions.columnconfigure(0, weight=1)
         actions.columnconfigure(1, weight=1)
         self.login_button = self._button(actions, "登录", self._login, primary=True)
-        self.login_button.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        self.login_button.grid(row=0, column=0, sticky="ew", padx=(0, 8))
         self.logout_button = self._button(actions, "注销", self._logout)
-        self.logout_button.grid(row=0, column=1, sticky="ew", padx=(6, 0))
+        self.logout_button.grid(row=0, column=1, sticky="ew", padx=(8, 0))
         self.auto_var = tk.BooleanVar(value=bool(self.cfg.auto_auth))
-        tk.Checkbutton(
-            card, text="断线后自动重连", variable=self.auto_var, command=self._toggle_watch,
-            bg=CARD, fg=INK, activebackground=CARD, selectcolor=CARD, font=(self._font, 11),
-        ).pack(anchor="w", pady=(16, 8))
-        links = tk.Frame(card, bg=CARD)
-        links.pack(fill="x", pady=(12, 0))
-        self._button(links, "诊断", self._open_diagnostics).pack(side="left")
-        self._button(links, "设置", self._open_settings).pack(side="left", padx=(8, 0))
+        ttk.Checkbutton(page, text="断线后自动重连", variable=self.auto_var, command=self._toggle_watch).pack(
+            anchor="w", pady=(18, 0),
+        )
+        links = ttk.Frame(page)
+        links.pack(fill="x", pady=(18, 0))
+        links.columnconfigure(0, weight=1)
+        links.columnconfigure(1, weight=1)
+        self._button(links, "诊断", self._open_diagnostics).grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        self._button(links, "设置", self._open_settings).grid(row=0, column=1, sticky="ew", padx=(8, 0))
 
     def _show_setup(self) -> None:
         self.main_frame.pack_forget()
@@ -211,9 +332,14 @@ class CampusNetApp(tk.Tk):
             self.account_var.set("还没有账号")
 
     def _set_status(self, title: str, reason: str, kind: str) -> None:
+        color = self.palette.tone(kind)
         self.status_var.set(title)
         self.reason_var.set(reason)
-        self.status_dot.itemconfigure(self._dot, fill=COLORS.get(kind, OFFLINE))
+        self.status_label.configure(foreground=color)
+        self.status_bar.configure(bg=color)
+
+    def _flash(self, text: str, kind: str) -> None:
+        self.setup_message.configure(text=text, foreground=self.palette.tone(kind))
 
     def _set_busy(self, busy: bool) -> None:
         self.busy = busy
@@ -233,10 +359,10 @@ class CampusNetApp(tk.Tk):
         service = SERVICE_VALUES.get(self.setup_service.get(), "DX")
         host = self.setup_host.get().strip() or DEFAULT_HOST
         if not user_id or not password:
-            self.setup_message.configure(text="请填写学号和密码。")
+            self._flash("请填写学号和密码。", "problem")
             return
         self._set_busy(True)
-        self.setup_message.configure(text="正在向门户验证…", fg=BUSY)
+        self._flash("正在向门户验证…", "busy")
 
         def work() -> None:
             result = login_plain(user_id, password, service, host, max_session_attempts=1, request_retries=0)
@@ -355,13 +481,17 @@ class CampusNetApp(tk.Tk):
 
     def _close(self) -> None:
         self._stop_watch()
+        self.destroy()
+
+    def destroy(self) -> None:
         after_id = getattr(self, "_drain_after", None)
         if after_id is not None:
             try:
                 self.after_cancel(after_id)
             except tk.TclError:
                 pass
-        self.destroy()
+            self._drain_after = None
+        super().destroy()
 
     def _drain(self) -> None:
         try:
@@ -378,7 +508,7 @@ class CampusNetApp(tk.Tk):
             result, user_id, password, service, host = payload
             self._set_busy(False)
             if not result.success:
-                self.setup_message.configure(text=result.error or "验证失败", fg=PROBLEM)
+                self._flash(result.error or "验证失败", "problem")
                 return
             self.cfg = load_config()
             self.cfg.upsert_account(AccountConfig(
@@ -386,7 +516,7 @@ class CampusNetApp(tk.Tk):
                 user_index=getattr(result, "user_index", "") or "",
             ))
             if not save_config(self.cfg):
-                self.setup_message.configure(text="验证通过，但配置没有保存。", fg=PROBLEM)
+                self._flash("验证通过，但配置没有保存。", "problem")
                 return
             self._show_main()
             self._set_status("在线", "验证通过，账号已保存。", "online")
@@ -423,23 +553,28 @@ class SettingsWindow(tk.Toplevel):
         super().__init__(app)
         self.app = app
         self.title("设置")
-        self.configure(bg=BG)
-        self.geometry("460x520")
+        self.configure(bg=app.palette.bg)
+        self.geometry("460x560")
         self.transient(app)
+        page = ttk.Frame(self, padding=(24, 22))
+        page.pack(fill="both", expand=True)
+        ttk.Label(page, text="设置", style="Title.TLabel").pack(anchor="w")
+        shell = app._card(page)
+        shell.pack(fill="both", expand=True, pady=(18, 0))
+        frame = shell.inner  # type: ignore[attr-defined]
         account = app.cfg.get_current_account()
-        frame = tk.Frame(self, bg=CARD, padx=16, pady=16, highlightbackground=LINE, highlightthickness=1)
-        frame.pack(fill="both", expand=True, padx=16, pady=16)
-        tk.Label(frame, text="设置", bg=CARD, fg=INK, font=(app._font, 16, "bold")).pack(anchor="w")
         self.host = tk.StringVar(value=account.host if account else DEFAULT_HOST)
         self.scheme = tk.StringVar(value=(account.scheme if account else "http") or "http")
-        tk.Label(frame, text="认证服务器", bg=CARD, fg=MUTED).pack(anchor="w", pady=(12, 0))
-        tk.Entry(frame, textvariable=self.host, font=(app._font, 11)).pack(fill="x", pady=(2, 8))
-        tk.Label(frame, text="协议", bg=CARD, fg=MUTED).pack(anchor="w")
-        ttk.Combobox(frame, textvariable=self.scheme, values=["http", "https"], state="readonly").pack(fill="x")
-        tk.Label(
+        ttk.Label(frame, text="认证服务器", style="Field.TLabel").pack(anchor="w")
+        ttk.Entry(frame, textvariable=self.host, font=(app._font, 13)).pack(fill="x", pady=(6, 14))
+        ttk.Label(frame, text="协议", style="Field.TLabel").pack(anchor="w")
+        ttk.Combobox(
+            frame, textvariable=self.scheme, values=["http", "https"], state="readonly", font=(app._font, 13),
+        ).pack(fill="x", pady=(6, 8))
+        ttk.Label(
             frame, text="https 会校验证书。校园网一般是 http，门户用 Location 跳转。",
-            bg=CARD, fg=MUTED, wraplength=380, justify="left",
-        ).pack(anchor="w", pady=(6, 10))
+            style="CardMuted.TLabel", wraplength=360, justify="left",
+        ).pack(anchor="w", pady=(4, 14))
         self.startup = tk.BooleanVar(value=False)
         try:
             status = get_startup_status()
@@ -447,11 +582,16 @@ class SettingsWindow(tk.Toplevel):
             startup_note = status.reason or status.location
         except StartupError as exc:
             startup_note = str(exc)
-        tk.Checkbutton(frame, text="开机后打开校园网守护", variable=self.startup,
-                       bg=CARD, activebackground=CARD, font=(app._font, 11)).pack(anchor="w")
-        tk.Label(frame, text=startup_note, bg=CARD, fg=MUTED, wraplength=380, justify="left").pack(anchor="w")
-        tk.Label(frame, text=f"配置文件\n{config_path()}", bg=CARD, fg=MUTED, justify="left").pack(anchor="w", pady=(12, 8))
-        app._button(frame, "保存设置", self._save, primary=True).pack(fill="x", pady=(8, 0))
+        ttk.Checkbutton(
+            frame, text="开机后打开校园网守护", variable=self.startup, style="Card.TCheckbutton",
+        ).pack(anchor="w")
+        ttk.Label(frame, text=startup_note, style="CardMuted.TLabel", wraplength=360, justify="left").pack(
+            anchor="w", pady=(6, 0),
+        )
+        ttk.Label(frame, text=f"配置文件\n{config_path()}", style="CardMuted.TLabel", justify="left").pack(
+            anchor="w", pady=(16, 16),
+        )
+        app._button(frame, "保存设置", self._save, primary=True).pack(fill="x")
 
     def _save(self) -> None:
         cfg = load_config()
@@ -469,7 +609,7 @@ class SettingsWindow(tk.Toplevel):
                 disable_startup()
                 cfg.auto_start = False
         except StartupError as exc:
-            tk.Label(self, text=str(exc), fg=PROBLEM, bg=BG).pack()
+            ttk.Label(self, text=str(exc), foreground=self.app.palette.problem).pack()
             return
         save_config(cfg)
         self.app.cfg = load_config()
@@ -481,21 +621,28 @@ class DiagnosticsWindow(tk.Toplevel):
     def __init__(self, app: CampusNetApp, preset: str | None = None) -> None:
         super().__init__(app)
         self.app = app
+        palette = app.palette
         self.title("诊断")
-        self.configure(bg=BG)
-        self.geometry("640x560")
-        header = tk.Frame(self, bg=NAVY, padx=16, pady=12)
-        header.pack(fill="x")
-        tk.Label(header, text="诊断", bg=NAVY, fg="white", font=(app._font, 16, "bold")).pack(anchor="w")
-        tk.Label(
-            header,
+        self.configure(bg=palette.bg)
+        self.geometry("680x600")
+        page = ttk.Frame(self, padding=(24, 22, 24, 16))
+        page.pack(fill="both", expand=True)
+        ttk.Label(page, text="诊断", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(
+            page,
             text="只查看网卡、路由、解析结果和代理。这里的命令需要你自己复制执行，程序不会改系统网络。",
-            bg=NAVY, fg="#d5e2ee", font=(app._font, 10), wraplength=580, justify="left",
-        ).pack(anchor="w", pady=(4, 0))
-        self.text = tk.Text(self, wrap="word", bg=CARD, fg=INK, relief="flat", font=(app._font, 11), padx=12, pady=12)
-        self.text.pack(fill="both", expand=True, padx=12, pady=12)
+            style="Subtle.TLabel",
+            wraplength=620,
+            justify="left",
+        ).pack(anchor="w", pady=(6, 16))
+        self.text = tk.Text(
+            page, wrap="word", bg=palette.field, fg=palette.ink, insertbackground=palette.ink,
+            relief="flat", highlightthickness=1, highlightbackground=palette.line, highlightcolor=palette.accent,
+            font=(app._font, 12), padx=16, pady=14, bd=0,
+        )
+        self.text.pack(fill="both", expand=True)
         self._queue: queue.Queue[str] = queue.Queue()
-        app._button(self, "重新诊断", self._load).pack(pady=(0, 12))
+        app._button(page, "重新诊断", self._load).pack(fill="x", pady=(16, 0))
         if preset is not None:
             self._fill(preset)
         else:

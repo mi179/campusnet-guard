@@ -10,7 +10,7 @@
 - 当前支持的安装包：Windows x64、Debian/Ubuntu（架构无关 DEB）、macOS Apple Silicon、macOS Intel
 - OpenWrt / 爱快等软路由只支持在设备上用源码跑 CLI，没有 ipk 或其它路由安装包
 - Python 包版本同时维护在 `pyproject.toml` 与 `src/campusnet_guard/__init__.py`
-- 最近一次完整本地测试：80 项 `unittest` 通过
+- 最近一次完整本地测试：84 项 `unittest` 通过
 
 ## 已发布安装包
 
@@ -54,7 +54,8 @@ macOS 自动构建包目前是临时签名，没有 Apple Developer ID 签名与
 ## GUI 与启动行为
 
 - Windows、Linux、macOS 共用 `src/campusnet_guard/gui.py`。
-- 窗口按屏幕尺寸收进 520×640 左右。小屏会再缩小，但不会小于 420×520。
+- 窗口按屏幕尺寸收进 460×680 左右。小屏会再缩小，但不会小于 400×560。
+- 界面用 ttk 的 clam 引擎画浅色和深色。启动时读 Windows 的 `AppsUseLightTheme`、macOS 的 `AppleInterfaceStyle`，以及 Linux 的 GNOME color-scheme、GTK 主题或 KDE `ColorScheme`。没有用 sv-ttk 或 ttkbootstrap：它们带主题文件，而 Debian 包只依赖 `python3-tk`，现有的 Windows / macOS / deb 打包放不进去。
 - Windows 开机启动使用当前用户注册表 `HKCU Run`。
 - Linux 使用 `~/.config/autostart/campusnet-guard.desktop`。
 - macOS 使用 `~/Library/LaunchAgents/blog.journeymind.campusnet-guard.plist`。
