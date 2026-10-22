@@ -24,8 +24,47 @@ _VIRTUAL = re.compile(
     r"sing-?box|sing[-_]?tun|xray|v2ray|warp|vmnet|vmware|vethernet|hyper-?v|virtualbox|"
     r"vbox|docker|veth|virbr|npcap|bluetooth|teredo|isatap|\bvpn\b|wsl|"
     r"xunyou|qiyou|leigod|gamepp|gearup|exitlag|noping|wtfast|mudfish|pingzapper|"
-    r"迅游|奇游|雷神|腾讯加速|网易uu|uu加速|海豚)",
+    r"迅游|奇游|雷神|腾讯加速|网易uu|uu加速|海豚|"
+    r"todesk|sunlogin|向日葵|pgy|蒲公英|oraypgy|oraybox|radmin|hamachi|logmein|\bham\d+\b|"
+    r"\bzt[0-9a-z]{4,}\b|"
+    r"openvpn|ovpn|tap0901|parsec|rustdesk|anydesk|teamviewer)",
     re.IGNORECASE,
+)
+# 显示名按这个顺序匹配。产品自己的中文名来自 FriendlyName，不是系统本地化的 ipconfig 标题。
+_TOOL_RULES = tuple(
+    (re.compile(pattern, re.IGNORECASE), label)
+    for pattern, label in (
+        (r"todesk", "ToDesk"),
+        (r"sunlogin|向日葵", "向日葵"),
+        (r"pgy|蒲公英|oraypgy|oraybox", "蒲公英"),
+        (r"zerotier|\bzt[0-9a-z]{4,}\b", "ZeroTier"),
+        (r"tailscale", "Tailscale"),
+        (r"radmin", "Radmin VPN"),
+        (r"hamachi|logmein|\bham\d+\b", "Hamachi"),
+        (r"wireguard|\bwg\d*\b", "WireGuard"),
+        (r"ovpn-dco|openvpn|tap-windows|tap0901|ovpn\d*", "OpenVPN"),
+        (r"parsec", "Parsec"),
+        (r"rustdesk", "RustDesk"),
+        (r"anydesk", "AnyDesk"),
+        (r"teamviewer", "TeamViewer"),
+        (r"xunyou|迅游", "迅游"),
+        (r"qiyou|奇游", "奇游"),
+        (r"leigod|雷神", "雷神"),
+        (r"网易uu|uu加速", "UU加速器"),
+        (r"腾讯加速", "腾讯加速器"),
+        (r"gamepp", "GamePP"),
+        (r"海豚", "海豚加速器"),
+        (r"gearup", "GearUP"),
+        (r"exitlag", "ExitLag"),
+        (r"noping", "NoPing"),
+        (r"wtfast", "WTFast"),
+        (r"mudfish", "Mudfish"),
+        (r"pingzapper", "Pingzapper"),
+        (r"sing-?box|sing[-_]?tun", "sing-box"),
+        (r"virtualbox|\bvbox\b", "VirtualBox"),
+        (r"vmware|vmnet", "VMware"),
+        (r"hyper-?v|vethernet", "Hyper-V"),
+    )
 )
 _SINGBOX = re.compile(r"sing-?box|sing[-_]?tun|wintun", re.IGNORECASE)
 _PHYSICAL = re.compile(
@@ -84,8 +123,19 @@ def is_fake_ip(value: str) -> bool:
         return False
 
 
-def classify_adapter(name: str, description: str = "") -> str:
-    blob = f"{name} {description}".strip().lower()
+def tool_label(name: str, description: str = "", driver: str = "") -> str:
+    """远程 / 组网工具的显示名。对不上就返回空字符串。"""
+    if _META_NAME.match((name or "").strip()):
+        return "mihomo"
+    blob = " ".join(part for part in (name, description, driver) if part)
+    for pattern, label in _TOOL_RULES:
+        if pattern.search(blob):
+            return label
+    return ""
+
+
+def classify_adapter(name: str, description: str = "", driver: str = "") -> str:
+    blob = " ".join(part for part in (name, description, driver) if part).lower()
     if name.lower() in {"lo", "loopback"} or "loopback" in blob or "回环" in blob:
         return "loopback"
     if _META_NAME.match(name.strip()):
@@ -469,10 +519,13 @@ def _from_link(name: str) -> str:
 
 
 def _plain_virtual_name(adapter: Adapter) -> str:
+    label = tool_label(adapter.name, adapter.description)
+    if label:
+        return label
     if looks_like_singbox(adapter):
         return "sing-box"
     if _META_NAME.match(adapter.name.strip()):
-        return "代理"
+        return "mihomo"
     blob = f"{adapter.name} {adapter.description}".lower()
     if "vmware" in blob or "vmnet" in adapter.name.lower():
         return "VMware"
@@ -512,13 +565,18 @@ def _with_plain_summary(technical: list[str], headline: str, notes: list[str]) -
 
 
 def _ok_summary(adapter: Adapter, virtual: list[Adapter], proxy_note: str) -> tuple[str, list[str]]:
+    labels = _unique([tool_label(item.name, item.description) for item in virtual])
+    if labels:
+        tail = "、".join(labels) + " 的虚拟网卡没有挡路"
+    else:
+        tail = "代理和虚拟网卡没有挡路"
     kind = _link_kind(adapter.name)
     if kind == "wifi":
-        headline = "✅ 一切正常：登录走 Wi-Fi，代理和虚拟网卡没有挡路"
+        headline = f"✅ 一切正常：登录走 Wi-Fi，{tail}"
     elif kind == "cable":
-        headline = "✅ 一切正常：登录走网线，代理和虚拟网卡没有挡路"
+        headline = f"✅ 一切正常：登录走网线，{tail}"
     else:
-        headline = f"✅ 一切正常：登录从「{adapter.name}」发出，代理和虚拟网卡没有挡路"
+        headline = f"✅ 一切正常：登录从「{adapter.name}」发出，{tail}"
     notes = [f"登录{_from_link(adapter.name)}发出。"]
     if virtual:
         names = "、".join(_unique([_plain_virtual_name(item) for item in virtual]))

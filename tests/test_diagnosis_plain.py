@@ -45,7 +45,7 @@ class TestPlainShape(TestCase):
         text = "\n".join(choice.lines)
         self.assertTrue(choice.reachable)
         self.assertEqual(choice.source_ip, "10.1.2.15")
-        self.assertPlain(text, "✅ 一切正常：登录走网线，代理和虚拟网卡没有挡路")
+        self.assertPlain(text, "✅ 一切正常：登录走网线，sing-box、VirtualBox 的虚拟网卡没有挡路")
         self.assertIn("登录从网线（以太网）发出。", text)
         self.assertIn("sing-box", _plain(text))
         self.assertIn("VirtualBox", _plain(text))
@@ -62,7 +62,7 @@ class TestPlainShape(TestCase):
             connect=lambda source, _dest, _port: source == "10.20.30.40",
         )
         text = "\n".join(choice.lines)
-        self.assertPlain(text, "✅ 一切正常：登录走 Wi-Fi，代理和虚拟网卡没有挡路")
+        self.assertPlain(text, "✅ 一切正常：登录走 Wi-Fi，mihomo 的虚拟网卡没有挡路")
         self.assertIn("登录从 Wi-Fi（WLAN）发出。", _plain(text))
         self.assertNotIn("strict_route", text)
 

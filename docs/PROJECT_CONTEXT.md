@@ -10,7 +10,7 @@
 - 当前支持的安装包：Windows x64、Debian/Ubuntu（架构无关 DEB）、macOS Apple Silicon、macOS Intel
 - OpenWrt / 爱快等软路由只支持在设备上用源码跑 CLI，没有 ipk 或其它路由安装包
 - Python 包版本同时维护在 `pyproject.toml` 与 `src/campusnet_guard/__init__.py`
-- 最近一次完整本地测试：113 项 `unittest` 通过
+- 最近一次完整本地测试：123 项 `unittest` 通过
 
 ## 已发布安装包
 
@@ -91,11 +91,13 @@ macOS 自动构建包目前是临时签名，没有 Apple Developer ID 签名与
 
 Windows 上这一步走 `GetAdaptersAddresses`、`GetIpForwardTable2` 和 `GetBestRoute2`，直接拿接口索引、IfType、IPv4 和网关。不再把本地化的 `ipconfig` / `route print` 当主路径。API 失败，或者结果里一块物理网卡都没有时，才退回文本，并且按 OEM 代码页解码（简体中文是 cp936）。Linux 和 macOS 仍解析 `ip route`、`ifconfig` 和 `netstat -rn`。
 
-虚拟网卡看 IfType（隧道、PPP、专用虚拟）以及名称、描述里的关键字：Wintun、TAP、sing-tun、Meta、VMware、VirtualBox、Hyper-V、WSL，还有常见游戏加速器。其余以太网和 WLAN，只要有可用 IPv4 和网关，就算物理网卡；静态地址也算，不要求 DHCP 标志。会因此排除、并且不会拿来当登录源地址的包括：mihomo 默认设备名 `Meta`、Clash、sing-box、`tun` / `utun`、WireGuard，以及 VMware `vmnet`、Hyper-V `vEthernet`、VirtualBox。空闲的虚拟网卡会写进诊断，但不会被说成失败原因。门户如果写成数字 IPv4，就不会被 fake-ip（`198.18.0.0/15`）换掉。
+虚拟网卡先看名称、描述和驱动名，再看 IfType。Windows 的驱动名来自网卡类注册表的 ComponentId 和 DriverDesc，只读，不改网卡、不改路由。远程和组网工具包括 ToDesk、向日葵、ZeroTier、Tailscale、蒲公英、Radmin VPN、Hamachi、WireGuard、OpenVPN（TAP-Windows、tap0901、ovpn-dco）、Parsec、RustDesk、AnyDesk、TeamViewer，以及常见游戏加速器。FriendlyName 即使是「以太网 2」，只要描述或驱动对得上，仍然排除。单独一个「Oray」不算向日葵或蒲公英。不是以太网（IfType 6）或 802.11（IfType 71）的接口，以及 IfType 23 / 53 / 131，默认当虚拟网卡。其余以太网和 WLAN，只要有可用 IPv4 和网关，就算物理网卡；静态地址也算，不要求 DHCP 标志。Linux 和 macOS 用同一套名称（例如 `tailscale0`、`wg0`、`ham0`、`zt…`、`utun`）。这些网卡如果占着默认路由、拆分路由，或覆盖 `172.16.0.0/12`、`10.0.0.0/8`，登录源地址和 wlanuserip 仍然只用物理网卡。程序不禁用任何网卡。
+
+会因此排除、并且不会拿来当登录源地址的还包括：mihomo 默认设备名 `Meta`、Clash、sing-box、`tun` / `utun`，以及 VMware `vmnet`、Hyper-V `vEthernet`、VirtualBox。空闲的虚拟网卡会写进诊断，但不会被说成失败原因。门户如果写成数字 IPv4，就不会被 fake-ip（`198.18.0.0/15`）换掉。
 
 TUN 占着更具体的默认路由时，仍然从物理网卡的源地址发起连接。若路由落在 sing-box 风格的 TUN 上，而且这个连接还是失败，诊断会写明是 `strict_route`，并同时给出两套可复制配置：sing-box 的 `route_exclude_address` 加 `ip_cidr` → `direct`，以及 mihomo 的 `tun.route-exclude-address` 加 `IP-CIDR,DIRECT,no-resolve`。mihomo 的 `Meta` 不会被说成 strict_route。程序不执行这些配置，也不改路由、DNS 或系统代理。
 
-给人看的诊断先是一行结论，后面最多三条大白话，不写 wlanuserip、路由、源地址。原来的网卡、地址和可复制配置整段留在「技术细节」下面。登录是否成功、选哪块网卡，都不因这段文案改变。
+给人看的诊断先是一行结论，后面最多三条大白话，不写 wlanuserip、路由、源地址。认出来的工具会写进结论，例如「ToDesk、ZeroTier 的虚拟网卡没有挡路」；没有认出来的就仍写「代理和虚拟网卡没有挡路」。原来的网卡、地址和可复制配置整段留在「技术细节」下面。登录是否成功、选哪块网卡，都不因这段文案改变。sing-box 的 strict_route 文案保持原样。
 
 单元测试用录下来的 `route print`、`ipconfig /all`、`ip route` 和 `netstat -rn` 夹具覆盖 Windows、Linux 和 macOS，另有 cp936 字节的中文 `ipconfig` / `route print`。CI 能证明解析、选路和结构体偏移。它不能代替一台开着 TUN 的 Windows 校园网机器，也不能证明 Per-Monitor DPI 在真机上不再发糊。
 
@@ -110,6 +112,6 @@ TUN 占着更具体的默认路由时，仍然从物理网卡的源地址发起�
 
 ## 后续工作优先级
 
-1. 在真实的 Windows 校园网、以及开着 mihomo / sing-box / 游戏加速器 TUN 的 macOS、Ubuntu 上核对源地址绑定和 strict_route。CI 里的夹具不能代替这一步，也不能证明 Per-Monitor 清单已经消除窗口发糊。
+1. 在真实的 Windows 校园网核对：ToDesk、向日葵、ZeroTier、Tailscale 等虚拟网卡占着路由时，登录仍从物理网卡发出。CI 夹具不能代替这一步，也不能证明 Per-Monitor 清单已经消除窗口发糊。sing-box 的 strict_route 仍要真机确认。
 2. 配置 Apple Developer ID 签名和公证。
 3. 再考虑自动更新和 CLI `--json`。

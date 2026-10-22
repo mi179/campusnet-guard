@@ -156,9 +156,14 @@ class _RawNic:
     description: str
     if_type: int
     oper: int
+    driver: str = ""
     ipv4: list[str] = field(default_factory=list)
     gateways: list[str] = field(default_factory=list)
     dns: list[str] = field(default_factory=list)
+
+
+_HARDWARE_IFTYPES = frozenset({IF_TYPE_ETHERNET, IF_TYPE_IEEE80211})
+_NET_CLASS = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}"
 
 
 def kind_for_nic(
@@ -169,21 +174,23 @@ def kind_for_nic(
     has_address: bool = False,
     has_gateway: bool = False,
     oper_up: bool = False,
+    driver: str = "",
 ) -> str:
-    """IfType 先判定隧道和回环，描述关键字再排除虚拟网卡。
+    """以太网和 Wi-Fi 硬件才可能是物理网卡。其余 IfType，以及远程工具的驱动名，都当虚拟网卡。
 
     剩下的以太网 / WLAN，只要有可用 IPv4 和网关，就当物理网卡。
     不要求 Dhcpv4Enabled：校园网静态地址也要能选中。
     """
-    if if_type == IF_TYPE_LOOPBACK:
+    named = classify_adapter(name, description, driver)
+    if if_type == IF_TYPE_LOOPBACK or named == "loopback":
         return "loopback"
-    if if_type in _VIRTUAL_IFTYPES:
+    if named == "virtual" or if_type in _VIRTUAL_IFTYPES:
         return "virtual"
-    named = classify_adapter(name, description)
-    if named in {"virtual", "loopback"}:
-        return named
+    # 不认识的类型（不是以太网 / 802.11，也不是没读到 IfType）默认当虚拟网卡。
+    if if_type and if_type not in _HARDWARE_IFTYPES:
+        return "virtual"
     usable = has_address and has_gateway and oper_up
-    if usable and if_type in {IF_TYPE_ETHERNET, IF_TYPE_IEEE80211}:
+    if usable and if_type in _HARDWARE_IFTYPES:
         return "physical"
     if usable and named == "physical":
         return "physical"
@@ -257,12 +264,15 @@ def _read_adapters() -> list[_RawNic]:
     while current and current not in seen and len(found) < 128:
         seen.add(current)
         item = IP_ADAPTER_ADDRESSES.from_address(current)
+        description = _wide(item.Description)
+        driver = _driver_for_guid(_ascii(item.AdapterName))
         nic = _RawNic(
             ifindex=int(item.IfIndex),
-            name=_wide(item.FriendlyName) or _wide(item.Description) or str(int(item.IfIndex)),
-            description=_wide(item.Description),
+            name=_wide(item.FriendlyName) or description or str(int(item.IfIndex)),
+            description=description,
             if_type=int(item.IfType),
             oper=int(item.OperStatus),
+            driver=driver,
             ipv4=_address_list(item.FirstUnicastAddress),
             gateways=_address_list(item.FirstGatewayAddress),
             dns=_address_list(item.FirstDnsServerAddress),
@@ -361,8 +371,15 @@ def _adapters_from(nics: list[_RawNic], routes: list[Route]) -> list[Adapter]:
             has_address=bool(nic.ipv4),
             has_gateway=has_gateway,
             oper_up=nic.oper in _USABLE_OPER,
+            driver=nic.driver,
         )
-        adapters.append(Adapter(nic.name, tuple(nic.ipv4), kind, nic.description, tuple(nic.dns)))
+        adapters.append(Adapter(
+            nic.name,
+            tuple(nic.ipv4),
+            kind,
+            _merge_text(nic.description, nic.driver),
+            tuple(nic.dns),
+        ))
     return adapters
 
 
@@ -426,3 +443,60 @@ def _wide(pointer: int) -> str:
     if not pointer:
         return ""
     return ctypes.wstring_at(pointer)
+
+
+def _ascii(pointer: int) -> str:
+    if not pointer:
+        return ""
+    return ctypes.string_at(pointer).decode("ascii", errors="replace")
+
+
+def _merge_text(description: str, driver: str) -> str:
+    text = description.strip()
+    for piece in driver.split():
+        if piece and piece.lower() not in text.lower():
+            text = f"{text} {piece}".strip()
+    return text
+
+
+def _driver_for_guid(guid: str) -> str:
+    """只读网卡类注册表里的 ComponentId 和 DriverDesc。失败就当没有驱动名。"""
+    if not guid or not sys.platform.startswith("win"):
+        return ""
+    try:
+        import winreg
+    except ImportError:
+        return ""
+    wanted = guid.strip().strip("{}").lower()
+    if not wanted:
+        return ""
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _NET_CLASS) as root:
+            count = winreg.QueryInfoKey(root)[0]
+            for index in range(count):
+                subkey = winreg.EnumKey(root, index)
+                if not subkey.isdigit():
+                    continue
+                with winreg.OpenKey(root, subkey) as key:
+                    instance = _reg_value(key, "NetCfgInstanceId").strip().strip("{}").lower()
+                    if instance != wanted:
+                        continue
+                    return " ".join(
+                        part for part in (
+                            _reg_value(key, "ComponentId"),
+                            _reg_value(key, "DriverDesc"),
+                        ) if part
+                    )
+    except OSError:
+        return ""
+    return ""
+
+
+def _reg_value(key: object, name: str) -> str:
+    import winreg
+
+    try:
+        value, _kind = winreg.QueryValueEx(key, name)
+    except OSError:
+        return ""
+    return str(value).strip()
