@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
-APP_NAME = "CyberLobster"
+APP_NAME = "CampusNet Guard"
+LEGACY_APP_NAME = "CyberLobster"
 WINDOWS_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 LINUX_AUTOSTART_FILENAME = "campusnet-guard.desktop"
 MACOS_LAUNCH_AGENT_LABEL = "blog.journeymind.campusnet-guard"
@@ -41,7 +42,7 @@ def build_startup_command(mode: str = "gui") -> str:
         target = _sibling_executable(executable, mode)
         args = [str(target)]
     else:
-        module = "cyber_lobster.gui" if mode == "gui" else "cyber_lobster.cli"
+        module = "campusnet_guard.gui" if mode == "gui" else "campusnet_guard.cli"
         args = [sys.executable, "-m", module]
 
     args.append("--autostart" if mode == "gui" else "watch")
@@ -279,13 +280,25 @@ def _get_macos_startup_command(path: Path) -> str:
     return shlex.join(str(argument) for argument in arguments)
 
 
+def _read_run_value(key, name: str) -> str:
+    import winreg
+
+    try:
+        value, _kind = winreg.QueryValueEx(key, name)
+    except FileNotFoundError:
+        return ""
+    return str(value)
+
+
 def _get_windows_run_value() -> str:
     import winreg
 
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WINDOWS_RUN_KEY, 0, winreg.KEY_READ) as key:
-            value, _kind = winreg.QueryValueEx(key, APP_NAME)
-            return str(value)
+            current = _read_run_value(key, APP_NAME)
+            if current:
+                return current
+            return _read_run_value(key, LEGACY_APP_NAME)
     except FileNotFoundError:
         return ""
 
@@ -295,6 +308,10 @@ def _set_windows_run_value(command: str) -> None:
 
     with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, WINDOWS_RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
         winreg.SetValueEx(key, APP_NAME, 0, winreg.REG_SZ, command)
+        try:
+            winreg.DeleteValue(key, LEGACY_APP_NAME)
+        except FileNotFoundError:
+            pass
 
 
 def _delete_windows_run_value() -> None:
@@ -302,6 +319,10 @@ def _delete_windows_run_value() -> None:
 
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WINDOWS_RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
-            winreg.DeleteValue(key, APP_NAME)
+            for name in (APP_NAME, LEGACY_APP_NAME):
+                try:
+                    winreg.DeleteValue(key, name)
+                except FileNotFoundError:
+                    pass
     except FileNotFoundError:
         pass

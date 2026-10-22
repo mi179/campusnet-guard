@@ -28,7 +28,8 @@ CampusNet Guard（校园网守护）是适配 Ruijie ePortal 的校园网自动�
 | **CampusNet Guard** | 公开产品名和 Release 下载文件名 |
 | **campusnet** | 推荐 CLI 命令 |
 | **campusnet-guard** | 兼容 CLI 别名 |
-| **cyber-lobster** | 旧版本兼容命令 / 内部 Python 包名 |
+| **campusnet_guard** | Python 包名 |
+| **cyber-lobster** | 旧命令。旧配置目录会在读取时迁移 |
 
 维护者和后续开发请先阅读 [项目上下文](docs/PROJECT_CONTEXT.md)，其中记录了当前发布状态、构建入口、代理/TUN 兼容性边界和下一步优先级。
 
@@ -86,34 +87,27 @@ CampusNet Guard（校园网守护）是适配 Ruijie ePortal 的校园网自动�
 
 ### 第 3 步：添加账号
 
-打开 GUI 的 **高级** 页，点击 **添加账号**：
+第一次打开会先要账号：
 
-1. 选择运营商（电信/移动/联通/校园网）
-2. 输入学号
-3. 输入密码（输入时不会显示）
-4. 确认认证服务器地址（不同学校可能不同）
-5. 点击 **保存并验证**
+1. 输入学号和密码（密码不会显示）
+2. 选择运营商（电信/移动/联通/校园网）
+3. 点击 **验证并保存**
 
-验证成功后账号自动保存。密码不会明文保存，由 Windows DPAPI 加密保护。
+程序会向门户做一次真实登录。只有门户返回 `result=success`，并且另一次连通性探测返回 204，才会保存。密码不明文落盘，Windows 上由 DPAPI 保护。
 
-### 第 4 步：开启守护
+### 第 4 步：看主界面
 
-回到 **主页**，点击 **开始守护**。程序会每 10 秒检测一次网络，断网时自动重新认证。
-
-### 第 5 步（可选）：开机自启动
-
-打开 **设置** 页，勾选 **开机后自动运行并守护校园网**。以后电脑开机后会自动启动并进入守护模式。
+主界面只有一个状态：在线、离线、正在认证，或者有问题并写出原因。**登录**和**注销**在同一屏。勾选 **断线后自动重连** 后，断线会再登录。**诊断**会说明路由、网卡，以及一段可以复制的处理办法。认证服务器和开机自动运行在 **设置** 里。
 
 ---
 
-## 🖥️ GUI 页面说明
+## 🖥️ 窗口里有什么
 
-| 页面 | 功能 |
+| 画面 | 在这里做什么 |
 |------|------|
-| **主页** | 开始守护、停止守护、注销下线、检测网络、实时日志 |
-| **高级** | 添加账号、多账号切换、测试登录、删除账号 |
-| **设置** | 检测间隔、开机自动守护、配置保存位置 |
-| **帮助** | 内置使用说明 |
+| **第一次使用** | 学号、密码、运营商，然后真实验证 |
+| **主界面** | 状态、登录、注销、自动重连、诊断 |
+| **设置** | 认证服务器、http/https、开机运行、配置路径 |
 
 ---
 
@@ -141,9 +135,10 @@ UPX 是可执行文件压缩工具，可能触发安全软件误报。本项目�
   - macOS：使用当前用户的本地密钥保护密码，配置文件权限 600
 - **配置文件权限**：`chmod 600`，仅当前用户可读写
 - **配置路径**：
-  - Windows：`%APPDATA%\cyber-lobster\config.json`
-  - Linux：`~/.config/cyber-lobster/config.json`
-  - macOS：`~/.config/cyber-lobster/config.json`
+  - Windows：`%APPDATA%\campusnet-guard\config.json`
+  - Linux：`~/.config/campusnet-guard/config.json`
+  - macOS：`~/Library/Application Support/campusnet-guard/config.json`
+- 旧的 `cyber-lobster` 目录、`~/.cyber_lobster_config.json` 和 `~/.cyber_lobster_key` 会在下次读取时复制过来，账号不会丢。
 - **配置与程序分离**：EXE 放在哪里都不影响配置文件位置
 - **不收集遥测**：不收集任何日志、密码、cookie、token
 
@@ -304,15 +299,15 @@ Windows DPAPI 加密的密码绑定当前系统用户，换电脑/换用户后�
 
 ### Q: 开了系统代理、VPN 或 TUN 模式，需要先关掉吗？
 
-通常不用先手动关闭。CampusNet Guard 会尽量让校园网认证请求直连认证服务器，不走环境代理。
+通常不用先手动关闭。即使开着代理 TUN（mihomo / Clash、sing-box）、游戏加速器，或者有 VMware、Hyper-V 网卡，登录也会从还能连上门户的物理网卡地址发出。程序不会改系统路由、DNS 或代理。
 
-如果登录失败，先运行：
+如果仍然失败，提示会写出是哪块网卡、哪条路由、解析到了哪里，并附上可以复制的规则或命令。图形界面的 **诊断**，或者：
 
 ```bash
-campusnet doctor
+campusnet diagnose
 ```
 
-看输出里的"代理/VPN 兼容性"。普通用户可以先临时暂停代理/VPN/TUN 后重试；高级用户可以把认证服务器地址加入直连规则。
+看到的是同一份说明。程序不会替你执行这些命令。
 
 ### Q: 开机自启动找不到？
 
@@ -321,10 +316,10 @@ campusnet doctor
 ### Q: 如何卸载？
 
 1. 删除下载的程序文件夹
-2. 删除配置文件：
-   - Windows：`%APPDATA%\cyber-lobster\`
-   - Linux：`~/.config/cyber-lobster/`
-   - macOS：`~/.config/cyber-lobster/`
+2. 删除配置目录：
+   - Windows：`%APPDATA%\campusnet-guard\`
+   - Linux：`~/.config/campusnet-guard/`
+   - macOS：`~/Library/Application Support/campusnet-guard/`
 
 ---
 

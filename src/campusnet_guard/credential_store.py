@@ -11,10 +11,12 @@ import os
 import sys
 from pathlib import Path
 
+from campusnet_guard.paths import KEY_FILENAME, app_data_dir, atomic_write, legacy_key_paths
+
 
 SCHEME_WIN_DPAPI = "win-dpapi"
 SCHEME_LOCAL_KEY = "local-key-v1"
-LOCAL_KEY_FILENAME = ".cyber_lobster_key"
+LOCAL_KEY_FILENAME = KEY_FILENAME
 
 
 class CredentialError(RuntimeError):
@@ -42,7 +44,7 @@ def protect_password(user_id: str, password: str) -> dict[str, str]:
 
 
 def unprotect_password(user_id: str, raw: dict) -> str:
-    """从账号配置中读取密码；兼容旧版明文字段。"""
+    """从账号配置中读取密码；兼容旧版明文字段和旧的 cyber-lobster 上下文。"""
     legacy_password = raw.get("password", "")
     if legacy_password:
         return legacy_password
@@ -52,16 +54,42 @@ def unprotect_password(user_id: str, raw: dict) -> str:
     if not protected:
         return ""
 
-    context = _context(user_id)
+    errors: list[CredentialError] = []
+    for context in _contexts(user_id):
+        try:
+            return _unprotect_with(scheme, protected, context)
+        except CredentialError as exc:
+            errors.append(exc)
+    raise errors[-1] if errors else CredentialError("无法读取密码")
+
+
+def uses_legacy_context(user_id: str, raw: dict) -> bool:
+    """当前上下文解不开、旧上下文可以解开时，需要重新保护。"""
+    protected = raw.get("password_protected", "")
+    if raw.get("password") or not protected:
+        return False
+    scheme = raw.get("password_scheme", "")
+    current, legacy = _contexts(user_id)
+    try:
+        _unprotect_with(scheme, protected, current)
+        return False
+    except CredentialError:
+        pass
+    try:
+        _unprotect_with(scheme, protected, legacy)
+        return True
+    except CredentialError:
+        return False
+
+
+def _unprotect_with(scheme: str, protected: str, context: bytes) -> str:
     if scheme == SCHEME_WIN_DPAPI:
         if sys.platform != "win32":
             raise CredentialError("该密码由 Windows DPAPI 保护，只能在原 Windows 用户下读取")
         blob = base64.b64decode(protected.encode("ascii"))
         return _dpapi_unprotect(blob, context).decode("utf-8")
-
     if scheme == SCHEME_LOCAL_KEY:
         return _local_key_unprotect(protected, context).decode("utf-8")
-
     raise CredentialError(f"未知密码保护方案: {scheme or '(empty)'}")
 
 
@@ -69,8 +97,15 @@ def has_legacy_plaintext(raw: dict) -> bool:
     return bool(raw.get("password"))
 
 
+def _contexts(user_id: str) -> tuple[bytes, bytes]:
+    return (
+        f"campusnet-guard:{user_id}".encode("utf-8"),
+        f"cyber-lobster:{user_id}".encode("utf-8"),
+    )
+
+
 def _context(user_id: str) -> bytes:
-    return f"cyber-lobster:{user_id}".encode("utf-8")
+    return _contexts(user_id)[0]
 
 
 class _DATA_BLOB(ctypes.Structure):
@@ -124,7 +159,7 @@ def _dpapi_protect(data: bytes, entropy: bytes) -> bytes:
 
     ok = crypt32.CryptProtectData(
         ctypes.byref(in_blob),
-        "cyber-lobster",
+        "campusnet-guard",
         ctypes.byref(entropy_blob),
         None,
         None,
@@ -167,24 +202,32 @@ def _dpapi_unprotect(blob: bytes, entropy: bytes) -> bytes:
 
 
 def _local_key_path() -> Path:
-    return Path.home() / LOCAL_KEY_FILENAME
+    return app_data_dir() / LOCAL_KEY_FILENAME
+
+
+def _read_key_file(path: Path) -> bytes:
+    try:
+        return base64.b64decode(path.read_text(encoding="ascii").strip())
+    except (OSError, ValueError) as exc:
+        raise CredentialError(f"本机密钥读取失败: {exc}") from exc
 
 
 def _load_or_create_local_key() -> bytes:
-    path = _local_key_path()
-    if path.is_file():
+    current = _local_key_path()
+    if current.is_file():
+        return _read_key_file(current)
+    for old in legacy_key_paths():
+        if not old.is_file():
+            continue
+        key = _read_key_file(old)
         try:
-            return base64.b64decode(path.read_text(encoding="ascii"))
-        except (OSError, ValueError) as exc:
-            raise CredentialError(f"本机密钥读取失败: {exc}") from exc
-
+            atomic_write(current, base64.b64encode(key) + b"\n")
+        except OSError as exc:
+            raise CredentialError(f"本机密钥迁移失败: {exc}") from exc
+        return key
     key = os.urandom(32)
     try:
-        path.write_text(base64.b64encode(key).decode("ascii"), encoding="ascii")
-        try:
-            path.chmod(0o600)
-        except OSError:
-            pass
+        atomic_write(current, base64.b64encode(key) + b"\n")
     except OSError as exc:
         raise CredentialError(f"本机密钥创建失败: {exc}") from exc
     return key

@@ -1,0 +1,7 @@
+<dictionary> {
+  HTTPEnable : 1
+  HTTPProxy : 127.0.0.1
+  HTTPPort : 7890
+  HTTPSEnable : 0
+  ProxyAutoConfigEnable : 0
+}

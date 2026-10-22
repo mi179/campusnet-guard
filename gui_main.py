@@ -3,7 +3,7 @@
 
 import sys
 
-from cyber_lobster.gui import main
+from campusnet_guard.gui import main
 
 
 if __name__ == "__main__":

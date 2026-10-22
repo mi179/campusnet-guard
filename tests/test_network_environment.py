@@ -2,7 +2,7 @@
 
 from unittest import TestCase
 
-from cyber_lobster.network_environment import (
+from campusnet_guard.network_environment import (
     NetworkEnvironmentReport,
     SystemProxyStatus,
     collect_env_proxy_vars,
@@ -48,7 +48,20 @@ Enabled        Connected      Dedicated        xray-tun
 
         joined = "\n".join(found).lower()
         self.assertIn("xray-tun", joined)
-        self.assertFalse(any("wlan" in item.lower() for item in found))
+        self.assertFalse(any("wlan" in item.lower() and "xray" not in item.lower() for item in found))
+
+    def test_vmware_and_meta_are_reported(self):
+        def runner(command):
+            return """
+Enabled        Connected      Dedicated        WLAN
+Enabled        Connected      Dedicated        VMware Network Adapter VMnet8
+Enabled        Connected      Dedicated        Meta
+"""
+
+        found = "\n".join(find_suspicious_interfaces(runner=runner, system_name="windows")).lower()
+        self.assertIn("vmnet8", found)
+        self.assertIn("meta", found)
+        self.assertNotIn("wlan", found.replace("vmware network adapter vmnet8", ""))
 
     def test_collect_report_can_run_as_read_only_linux_check(self):
         commands = []

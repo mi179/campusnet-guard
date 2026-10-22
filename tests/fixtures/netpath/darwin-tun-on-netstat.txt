@@ -1,0 +1,8 @@
+Routing tables
+
+Internet:
+Destination        Gateway            Flags           Netif Expire
+default            198.18.0.2         UGScg           utun4
+default            10.20.30.1         UGScI           en0
+10.20.30/24        link#6             UCS             en0
+198.18.0/15        198.18.0.1         UGSc            utun4

@@ -9,8 +9,8 @@
 - 最新下载页：<https://github.com/mi179/campusnet-guard/releases/latest>
 - 当前支持的安装包：Windows x64、Debian/Ubuntu（架构无关 DEB）、macOS Apple Silicon、macOS Intel
 - OpenWrt / 爱快等软路由只支持在设备上用源码跑 CLI，没有 ipk 或其它路由安装包
-- Python 包版本同时维护在 `pyproject.toml` 与 `src/cyber_lobster/__init__.py`
-- 最近一次完整本地测试：49 项 `unittest` 通过
+- Python 包版本同时维护在 `pyproject.toml` 与 `src/campusnet_guard/__init__.py`
+- 最近一次完整本地测试：80 项 `unittest` 通过
 
 ## 已发布安装包
 
@@ -53,8 +53,8 @@ macOS 自动构建包目前是临时签名，没有 Apple Developer ID 签名与
 
 ## GUI 与启动行为
 
-- Windows、Linux、macOS 共用 `src/cyber_lobster/gui.py`。
-- Linux 高 DPI/小屏显示已经处理：窗口按屏幕尺寸适配，Treeview 行高按实际字体计算。
+- Windows、Linux、macOS 共用 `src/campusnet_guard/gui.py`。
+- 窗口按屏幕尺寸收进 520×640 左右。小屏会再缩小，但不会小于 420×520。
 - Windows 开机启动使用当前用户注册表 `HKCU Run`。
 - Linux 使用 `~/.config/autostart/campusnet-guard.desktop`。
 - macOS 使用 `~/Library/LaunchAgents/blog.journeymind.campusnet-guard.plist`。
@@ -62,63 +62,36 @@ macOS 自动构建包目前是临时签名，没有 Apple Developer ID 签名与
 
 ## 名称与兼容性边界
 
-- 产品名：CampusNet Guard
+- 产品名：校园网守护 / CampusNet Guard
 - 推荐 CLI：`campusnet`
 - 兼容 CLI：`campusnet-guard`、`cyber-lobster`
-- 内部 Python 包：`cyber_lobster`
-- 历史配置目录：`cyber-lobster`
+- Python 包：`campusnet_guard`
+- 配置目录：`campusnet-guard`（Windows `%APPDATA%`，Linux `~/.config` 或 `XDG_CONFIG_HOME`，macOS `~/Library/Application Support`）
+- 旧目录 `cyber-lobster`、`~/.cyber_lobster_config.json`、`~/.cyber_lobster_key` 以及环境变量 `CYBER_LOBSTER_CONFIG` 只作为迁移来源。读到旧 DPAPI 上下文 `cyber-lobster:{user_id}` 后，改写成 `campusnet-guard:{user_id}`。
 
-暂不直接重命名内部包和配置目录，以免破坏已有用户配置与旧命令。
+## 维护者的长期偏好
 
-## 代理、VPN 与 TUN 现状
+给后续代理的同一份约定写在仓库根目录的 [AGENTS.md](../AGENTS.md)。这里只保留短的中文记录：
 
-这是当前最重要的待完善兼容性问题。
+- 产品名是校园网守护 / CampusNet Guard。
+- 优先最稳、最底层、最可靠的做法，不为了方便多开后台进程。
+- 未经界面里的明确确认，不改系统网络设置；做不到就提供可复制的命令或规则。
+- Windows、macOS、Ubuntu 上都要能和代理 TUN（mihomo / Clash、sing-box）、游戏 VPN 的 TUN，以及 VMware、Hyper-V 网卡一起工作。
+- 校园网只有 IPv4，门户通常用 `Location` 头跳转。
+- 界面要现代、流程清楚，并且保留 CLI。
+- Ruijie ePortal 成功必须是 `result` 等于 `success`，再加一次独立的 204 探测，不能只看 HTTP 200。
+- 桌面和路由端共用标准库里的 `src/campusnet_guard/eportal/`。
+- 维护者自己合并 pull request。
 
-### 已完成
+## 代理、VPN 与 TUN
 
-- ePortal 登录使用 `requests.Session`，并设置 `trust_env = False`。
-- 登录请求不会继承普通 HTTP/HTTPS 环境代理。
-- `doctor` 会检测代理环境变量和常见 `tun`、`utun`、Wintun、Clash、sing-box、Xray 等虚拟接口。
-- 诊断只读，不会自动关闭代理、VPN、TUN，也不会修改用户路由或 DNS。
+登录先看系统路由和网卡，选出还能连上门户的物理网卡地址，并把登录和 204 探测从那个源地址发出。`requests` 会话关闭 `trust_env`，探测用空的 `ProxyHandler`，两者都不跟环境代理走。
 
-### 已知限制
+会认成虚拟网卡、并且不会拿来当登录源地址的包括：mihomo 默认设备名 `Meta`、Clash、sing-box、`tun` / `utun`、WireGuard，以及 VMware `vmnet`、Hyper-V `vEthernet`、VirtualBox。空闲的虚拟网卡会写进诊断，但不会被说成失败原因。门户如果写成数字 IPv4，就不会被 fake-ip（`198.18.0.0/15`）换掉。
 
-- `trust_env = False` 只能绕过普通代理配置，不能保证绕过路由层 TUN。
-- 当前认证 socket 没有绑定校园网物理接口。
-- macOS Shadowrocket 开启 TUN 时，认证服务器流量可能进入 `utun`。
-- Windows Wintun、Linux `tun0` 等环境存在同类问题。
-- `src/cyber_lobster/network.py` 的联网探针使用 `urllib` 默认 opener，尚未明确禁用系统代理；代理可用时可能把“校园网未认证”误判为“外网已连通”。
+源地址绑定不是在每一种操作系统上都能压过更具体的 TUN 路由。连不上时，登录失败和 `campusnet diagnose` 用中文写出网卡、路由和解析结果，并附上可复制的直连规则或系统命令。程序不执行这些命令，也不改路由、DNS 或系统代理。
 
-### 当前用户侧建议
-
-优先在代理客户端中把认证服务器配置为直连。默认示例：
-
-```text
-IP-CIDR,172.16.54.18/32,DIRECT,no-resolve
-```
-
-认证地址因学校而异，应以账号配置中的 `host` 为准，不应把示例地址硬编码成所有学校的规则。
-
-macOS 可检查实际出口：
-
-```bash
-route -n get <认证服务器IP> | grep interface
-```
-
-`utun*` 通常表示被 TUN 接管；物理 Wi-Fi/以太网接口表示直连。接口名不能在程序中固定假设为 `en0`。
-
-### 推荐的下一步实现
-
-建议新增“校园网强制直连”能力，但保持默认安全和不修改全局设置：
-
-1. 根据认证服务器动态查询当前路由和出口接口。
-2. 识别物理接口与 TUN/VPN 接口，GUI/doctor 显示明确结论。
-3. 先修复联网探针，使其明确不使用代理。
-4. 认证请求按平台选择物理出口：macOS `IP_BOUND_IF`、Linux `SO_BINDTODEVICE`、Windows `IP_UNICAST_IF`。
-5. 绑定失败时回退并提示用户添加 `DIRECT` 规则，不静默修改路由。
-6. 为三平台分别增加可注入、无需真实改路由的单元测试。
-
-应用级绑定不能替代代理客户端的排除路由；代理软件中的 `DIRECT` 规则仍应作为首选方案。
+单元测试用录下来的 `route print`、`ipconfig /all`、`ip route` 和 `netstat -rn` 夹具覆盖 Windows、Linux 和 macOS。CI 能证明解析和选路。它不能代替一台开着 TUN 的 Windows 校园网机器。
 
 ## 安全与产品原则
 
@@ -131,9 +104,6 @@ route -n get <认证服务器IP> | grep interface
 
 ## 后续工作优先级
 
-1. 修复联网探针代理误判。
-2. 完善认证服务器路由诊断与物理接口绑定。
-3. 找真实 macOS Shadowrocket TUN 环境做验证。
-4. 配置 Apple Developer ID 签名和公证。
-5. 增加 Windows、Linux、macOS GUI smoke test 与发布截图。
-6. 再考虑自动更新、CLI `--json` 和 GUI 首次使用向导。
+1. 在真实的 Windows 校园网、以及开着 mihomo / 游戏加速器 TUN 的 macOS、Ubuntu 上核对源地址绑定。CI 里的夹具不能代替这一步。
+2. 配置 Apple Developer ID 签名和公证。
+3. 再考虑自动更新和 CLI `--json`。

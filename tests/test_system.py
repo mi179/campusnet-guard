@@ -2,7 +2,7 @@
 
 import os
 from unittest import TestCase, skipIf
-from cyber_lobster.system import get_cpu_temp, get_memory_info, format_memory
+from campusnet_guard.system import get_cpu_temp, get_memory_info, format_memory
 
 
 class TestCpuTemp(TestCase):

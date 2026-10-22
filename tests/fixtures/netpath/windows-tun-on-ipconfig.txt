@@ -1,0 +1,34 @@
+Windows IP Configuration
+
+   Host Name . . . . . . . . . . . . : pc
+   DNS Servers . . . . . . . . . . . : 198.18.0.2
+
+Wireless LAN adapter WLAN:
+
+   Description . . . . . . . . . . . : Intel Wi-Fi 6
+   Physical Address. . . . . . . . . : AA-BB-CC-DD-EE-01
+   DHCP Enabled. . . . . . . . . . . : Yes
+   IPv4 Address. . . . . . . . . . . : 10.20.30.40(Preferred)
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0
+   Default Gateway . . . . . . . . . : 10.20.30.1
+   DNS Servers . . . . . . . . . . . : 10.20.30.1
+
+Ethernet adapter VMware Network Adapter VMnet8:
+
+   Description . . . . . . . . . . . : VMware Virtual Ethernet Adapter for VMnet8
+   Physical Address. . . . . . . . . : 00-50-56-C0-00-08
+   DHCP Enabled. . . . . . . . . . . : No
+   IPv4 Address. . . . . . . . . . . : 192.168.188.1(Preferred)
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0
+   Default Gateway . . . . . . . . . :
+   DNS Servers . . . . . . . . . . . : 
+
+Unknown adapter Meta:
+
+   Description . . . . . . . . . . . : Meta Tunnel
+   Physical Address. . . . . . . . . :
+   DHCP Enabled. . . . . . . . . . . : No
+   IPv4 Address. . . . . . . . . . . : 198.18.0.1(Preferred)
+   Subnet Mask . . . . . . . . . . . : 255.254.0.0
+   Default Gateway . . . . . . . . . : 198.18.0.2
+   DNS Servers . . . . . . . . . . . : 198.18.0.2

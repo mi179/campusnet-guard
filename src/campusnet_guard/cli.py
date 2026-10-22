@@ -7,8 +7,8 @@ import time
 import getpass
 from typing import NoReturn
 
-from cyber_lobster import __version__
-from cyber_lobster.logger import (
+from campusnet_guard import __version__
+from campusnet_guard.logger import (
     configure_stdio,
     info,
     warn,
@@ -16,7 +16,7 @@ from cyber_lobster.logger import (
     success,
     notify_win32,
 )
-from cyber_lobster.config import (
+from campusnet_guard.config import (
     load as load_config,
     save as save_config,
     config_path,
@@ -28,7 +28,7 @@ from cyber_lobster.config import (
     GlobalConfig,
     AccountConfig,
 )
-from cyber_lobster.auth_service import (
+from campusnet_guard.auth_service import (
     error_text,
     login_account,
     login_plain,
@@ -37,7 +37,7 @@ from cyber_lobster.auth_service import (
     password_available,
     response_message,
 )
-from cyber_lobster.constants import (
+from campusnet_guard.constants import (
     CHECK_TIMEOUT,
     DEFAULT_HOST,
     DEFAULT_SERVICE,
@@ -45,15 +45,17 @@ from cyber_lobster.constants import (
     VALID_SERVICES,
     WATCH_INTERVAL,
 )
-from cyber_lobster.help_text import print_user_guide
-from cyber_lobster.system import (
+from campusnet_guard.eportal.backoff import RetryPolicy
+from campusnet_guard.help_text import print_user_guide
+from campusnet_guard.netpath import collect_host_path
+from campusnet_guard.system import (
     get_cpu_temp,
     get_all_temp_sensors,
     get_memory_info,
     format_memory,
 )
-from cyber_lobster.network import check_gateways, check_connectivity
-from cyber_lobster.network_environment import (
+from campusnet_guard.network import check_gateways, check_connectivity
+from campusnet_guard.network_environment import (
     collect_network_environment_report,
     format_network_environment_lines,
 )
@@ -99,7 +101,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_verify = sub.add_parser("verify", aliases=["test"], help="验证当前或指定账号能否登录")
     p_verify.add_argument("user_id", nargs="?", help="要验证的账号 ID，默认当前账号")
 
-    sub.add_parser("doctor", help="检查配置、密码存储和网络状态")
+    sub.add_parser("doctor", aliases=["diagnose"], help="检查配置、路由、代理和网络状态")
 
     p_storage = sub.add_parser("storage", help="查看或自定义账号配置保存位置")
     p_storage.add_argument("path", nargs="?", help="新的配置文件或文件夹路径；省略则只查看")
@@ -181,18 +183,31 @@ def _password_required(account: AccountConfig) -> bool:
     return False
 
 
+def _remember_user_index(user_id: str, result) -> None:
+    user_index = getattr(result, "user_index", "") or ""
+    if not user_id or not user_index:
+        return
+    cfg = load_config()
+    raw = cfg.accounts.get(user_id)
+    if not raw or raw.get("user_index") == user_index:
+        return
+    raw["user_index"] = user_index
+    save_config(cfg)
+
+
 def _login_account(account: AccountConfig, label: str = "登录") -> int:
     """执行一次账号登录/验证。"""
     if not _password_required(account):
         return 1
 
     info(f"{label} {account.host} - {account.user_id} ({SERVICE_NAMES.get(account.service, account.service)})")
-    result = login_account(account, max_session_attempts=1, request_retries=2)
+    result = login_account(account, max_session_attempts=1, request_retries=0)
     if result.success:
-        msg = parse_response(result.body)
+        _remember_user_index(account.user_id, result)
         success(f"{label}成功")
-        if msg:
-            print("  ", json.dumps(msg, ensure_ascii=False, indent=2)[:300])
+        message = getattr(result, "message", "") or response_message(result.body)
+        if message:
+            print("  ", message)
         return 0
 
     error(f"{label}失败: {error_text(result)}")
@@ -227,7 +242,7 @@ def _select_account_id(cfg: GlobalConfig, requested: str = "") -> str:
 
 def cmd_menu(args: argparse.Namespace) -> int:
     """打开交互主菜单。"""
-    from cyber_lobster.menu import main as menu_main
+    from campusnet_guard.menu import main as menu_main
     return menu_main()
 
 
@@ -263,7 +278,7 @@ def cmd_storage(args: argparse.Namespace) -> int:
     print(f"环境变量覆盖: {ENV_CONFIG_PATH}")
     print()
     print("普通用户无需修改。高级用户可运行:")
-    print("  campusnet storage D:\\MyData\\cyber-lobster")
+    print("  campusnet storage D:\\MyData\\campusnet-guard")
     print("  campusnet storage --reset")
     return 0
 
@@ -299,19 +314,23 @@ def cmd_setup(args: argparse.Namespace) -> int:
     info(f"确认: {svc_name}({service}) / {user_id}")
     info("正在验证登录...")
 
-    result = login_plain(user_id, password, service, host, max_session_attempts=1, request_retries=2)
+    result = login_plain(user_id, password, service, host, max_session_attempts=1, request_retries=0)
 
     if not result.success:
         error(f"登录失败: {error_text(result)}")
         return 1
 
-    success(f"登录成功: {response_message(result.body)[:80]}")
+    success(f"登录成功: {(getattr(result, 'message', '') or response_message(result.body))[:80]}")
 
     # 保存到配置
     cfg = load_config()
     try:
         cfg.upsert_account(AccountConfig(
-            user_id=user_id, password=password, service=service, host=host,
+            user_id=user_id,
+            password=password,
+            service=service,
+            host=host,
+            user_index=getattr(result, "user_index", "") or "",
         ))
     except Exception as exc:
         error(f"保存密码失败: {type(exc).__name__}: {exc}")
@@ -418,8 +437,17 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
 def cmd_logout(args: argparse.Namespace) -> int:
     """发送注销请求。"""
-    info(f"正在向 {args.host} 发送注销请求...")
-    result = logout_host(args.host)
+    cfg = load_config()
+    account = cfg.get_current_account()
+    host = args.host
+    user_index = ""
+    scheme = "http"
+    if account and (args.host == DEFAULT_HOST or args.host == account.host):
+        host = account.host or args.host
+        user_index = account.user_index
+        scheme = account.scheme or "http"
+    info(f"正在向 {host} 发送注销请求...")
+    result = logout_host(host, user_index=user_index, scheme=scheme)
     if result.success:
         msg = parse_response(result.body)
         success(f"注销成功: {msg.get('message', '') or msg.get('result', 'ok')}")
@@ -452,14 +480,16 @@ def cmd_watch(args: argparse.Namespace) -> int:
     print()
 
     fail_count = 0
+    policy = RetryPolicy()
 
     try:
         while True:
             try:
-                online = check_connectivity(timeout=timeout)
+                online = check_connectivity(timeout=timeout, source_ip=None)
             except Exception:
                 online = False
 
+            wait = float(interval)
             if online:
                 if fail_count > 0:
                     success(f"网络已恢复（之前断连 {fail_count} 次）")
@@ -467,22 +497,37 @@ def cmd_watch(args: argparse.Namespace) -> int:
                     fail_count = 0
                 else:
                     info("网络正常")
+                policy.note_success()
             else:
-                fail_count += 1
-                warn(f"断连 ({fail_count})，正在重连...")
+                now = time.monotonic()
+                if policy.is_paused(now):
+                    warn("门户连续拒绝登录，已暂停自动重连，避免账号被锁。请核对密码后再试。")
+                    wait = min(30.0, policy.remaining_pause(now) or 30.0)
+                else:
+                    fail_count += 1
+                    warn(f"断连 ({fail_count})，正在重连...")
+                    try:
+                        result = login_account(account, max_session_attempts=1, request_retries=0)
+                        if result.success:
+                            success("重连成功")
+                            notify_win32("CampusNet Guard", "校园网已自动重新连通！")
+                            fail_count = 0
+                            policy.note_success()
+                        elif getattr(result, "rejected", False):
+                            policy.note_rejection(time.monotonic())
+                            warn(f"门户拒绝了登录: {error_text(result, 80)}")
+                            if policy.is_paused(time.monotonic()):
+                                warn(f"已暂停自动登录 {int(policy.pause)} 秒")
+                        else:
+                            policy.note_network_failure()
+                            warn(f"重连失败: {error_text(result, 160)}")
+                            wait = max(float(interval), policy.network_delay())
+                    except Exception as exc:
+                        policy.note_network_failure()
+                        warn(f"重连异常: {type(exc).__name__}: {exc}")
+                        wait = max(float(interval), policy.network_delay())
 
-                try:
-                    result = login_account(account, max_session_attempts=1, request_retries=2)
-                    if result.success:
-                        success("重连成功")
-                        notify_win32("CampusNet Guard", "校园网已自动重新连通！")
-                        fail_count = 0
-                    else:
-                        warn(f"重连失败: {error_text(result, 60)}")
-                except Exception as exc:
-                    warn(f"重连异常: {type(exc).__name__}: {exc}")
-
-            time.sleep(interval)
+            time.sleep(wait)
 
     except KeyboardInterrupt:
         info("监控已停止。")
@@ -498,7 +543,7 @@ def cmd_watch(args: argparse.Namespace) -> int:
 
 def cmd_autostart(args: argparse.Namespace) -> int:
     """查看、开启或关闭开机自动守护。"""
-    from cyber_lobster.startup import (
+    from campusnet_guard.startup import (
         StartupError,
         disable_startup,
         enable_startup,
@@ -677,6 +722,14 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     print("代理/VPN 兼容性:")
     for line in format_network_environment_lines(collect_network_environment_report()):
         print(line)
+    print()
+    print("登录路径:")
+    try:
+        choice = collect_host_path(account.host, 443 if account.scheme == "https" else 80)
+        for line in choice.lines:
+            print(line)
+    except OSError as exc:
+        print(f"登录路径: [失败] {exc}")
 
     return 0
 
@@ -709,14 +762,16 @@ def cmd_login(args: argparse.Namespace) -> int:
 
     info(f"登录 {host} - {user_id} ({SERVICE_NAMES.get(service, service)})")
     if account:
-        result = login_account(account, max_session_attempts=3, request_retries=3)
+        result = login_account(account, max_session_attempts=1, request_retries=0)
+        if result.success:
+            _remember_user_index(account.user_id, result)
     else:
-        result = login_plain(user_id, password, service, host, max_session_attempts=3, request_retries=3)
+        result = login_plain(user_id, password, service, host, max_session_attempts=1, request_retries=0)
     if result.success:
-        msg = parse_response(result.body)
         success("登录成功")
-        if msg:
-            print("  ", json.dumps(msg, ensure_ascii=False, indent=2)[:300])
+        message = getattr(result, "message", "") or response_message(result.body)
+        if message:
+            print("  ", message)
         return 0
     else:
         error(f"登录失败: {error_text(result)}")
@@ -740,6 +795,7 @@ COMMANDS = {
     "verify": cmd_verify,
     "test": cmd_verify,
     "doctor": cmd_doctor,
+    "diagnose": cmd_doctor,
     "logout": cmd_logout,
     "watch": cmd_watch,
     "start": cmd_watch,
@@ -755,7 +811,7 @@ def main(argv: list[str] | None = None) -> NoReturn:
     configure_stdio()
     argv = sys.argv[1:] if argv is None else argv
     if not argv:
-        from cyber_lobster.menu import main as menu_main
+        from campusnet_guard.menu import main as menu_main
         sys.exit(menu_main())
 
     parser = build_parser()

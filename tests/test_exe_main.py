@@ -17,7 +17,7 @@ def import_exe_main():
         parse_login_response=lambda *args, **kwargs: {},
         DEFAULT_HOST="172.16.54.18",
     )
-    with patch.dict(sys.modules, {"cyber_lobster.network_login": fake_network_login}):
+    with patch.dict(sys.modules, {"campusnet_guard.network_login": fake_network_login}):
         return importlib.import_module("exe_main")
 
 
@@ -39,7 +39,7 @@ class TestExeEntryPoint(TestCase):
 
 class TestStdioEncoding(TestCase):
     def test_configure_stdio_does_not_crash_on_legacy_code_page(self):
-        from cyber_lobster.logger import configure_stdio
+        from campusnet_guard.logger import configure_stdio
 
         buffer = io.BytesIO()
         text = io.TextIOWrapper(buffer, encoding="cp1252", errors="strict")

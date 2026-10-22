@@ -26,7 +26,7 @@ README 已经存在，而且有中英两份。不要新建一份模板，也不�
 
 若这次改了用户能看到的行为、命令或安装包名字，按 [doc-guard.md](doc-guard.md) 更新 `README.md` 和 `README.zh.md`。同时改 `docs/PROJECT_CONTEXT.md` 里的当前版本和发布约定。
 
-特性说明只写代码里还有的行为。命令表必须和 `src/cyber_lobster/cli.py` 的 `build_parser()` 一致。
+特性说明只写代码里还有的行为。命令表必须和 `src/campusnet_guard/cli.py` 的 `build_parser()` 一致。
 
 ### 步骤 3：提升版本号
 
@@ -34,7 +34,7 @@ README 已经存在，而且有中英两份。不要新建一份模板，也不�
 
 两处一起改：
 
-- `src/cyber_lobster/__init__.py` 的 `__version__`
+- `src/campusnet_guard/__init__.py` 的 `__version__`
 - `pyproject.toml` 的 `version`
 
 ### 步骤 4：提交并推送标签
@@ -44,7 +44,7 @@ README 已经存在，而且有中英两份。不要新建一份模板，也不�
 标签打在已经进入 `main` 的提交上。只暂存这次发布相关的文件。不要提交 `config.json`、密钥、抓包或真实校园账号。
 
 ```bash
-git add src/cyber_lobster/__init__.py pyproject.toml README.md README.zh.md docs/PROJECT_CONTEXT.md
+git add src/campusnet_guard/__init__.py pyproject.toml README.md README.zh.md docs/PROJECT_CONTEXT.md
 git commit -m "chore: release vX.Y.Z"
 git tag vX.Y.Z
 git push origin vX.Y.Z

@@ -1,0 +1,6 @@
+en0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500
+	inet 10.20.30.40 netmask 0xffffff00 broadcast 10.20.30.255
+utun4: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 9000
+	inet 198.18.0.1 --> 198.18.0.1 netmask 0xffffffff
+vmnet8: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500
+	inet 192.168.188.1 netmask 0xffffff00 broadcast 192.168.188.255

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from cyber_lobster.config import AccountConfig
+from campusnet_guard.config import AccountConfig
 
 
 def password_available(account: AccountConfig) -> bool:
@@ -15,13 +15,15 @@ def credentials_from_account(account: AccountConfig):
     The import stays lazy so tests and lightweight commands can mock or avoid
     the network module until authentication is actually requested.
     """
-    from cyber_lobster.network_login import PortalCredentials
+    from campusnet_guard.network_login import PortalCredentials
 
     return PortalCredentials(
         user_id=account.user_id,
         password=account.password,
         service=account.service,
         query_string=account.query_string,
+        scheme=account.scheme or "http",
+        user_index=account.user_index,
     )
 
 
@@ -31,7 +33,7 @@ def login_account(
     max_session_attempts: int = 1,
     request_retries: int = 2,
 ):
-    from cyber_lobster.network_login import login_with_session_retry
+    from campusnet_guard.network_login import login_with_session_retry
 
     return login_with_session_retry(
         credentials_from_account(account),
@@ -50,7 +52,7 @@ def login_plain(
     max_session_attempts: int = 1,
     request_retries: int = 2,
 ):
-    from cyber_lobster.network_login import PortalCredentials, login_with_session_retry
+    from campusnet_guard.network_login import PortalCredentials, login_with_session_retry
 
     creds = PortalCredentials(user_id=user_id, password=password, service=service)
     return login_with_session_retry(
@@ -61,14 +63,14 @@ def login_plain(
     )
 
 
-def logout_host(host: str):
-    from cyber_lobster.network_login import logout
+def logout_host(host: str, user_index: str = "", scheme: str = "http"):
+    from campusnet_guard.network_login import logout
 
-    return logout(host=host)
+    return logout(host=host, user_index=user_index, scheme=scheme)
 
 
 def parse_response(body: str) -> dict:
-    from cyber_lobster.network_login import parse_login_response
+    from campusnet_guard.network_login import parse_login_response
 
     return parse_login_response(body)
 

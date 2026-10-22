@@ -1,11 +1,13 @@
 ---
-name: cyber-lobster
-description: CampusNet Guard（校园网守护）— 源码运行、打包和版本发布的入口说明
+name: campusnet-guard
+description: 校园网守护（CampusNet Guard）— 源码运行、打包和版本发布的入口说明。长期偏好见仓库根目录 AGENTS.md。
 ---
 
-## CampusNet Guard
+## 校园网守护 / CampusNet Guard
 
-适配 Ruijie ePortal 的校园网自动认证与断网重连工具。内部 Python 包名仍是 `cyber_lobster`。当前版本见 `src/cyber_lobster/__init__.py` 和 `pyproject.toml`（两边必须一致）。
+适配 Ruijie ePortal 的校园网自动认证与断网重连工具。Python 包名是 `campusnet_guard`。当前版本见 `src/campusnet_guard/__init__.py` 和 `pyproject.toml`（两边必须一致）。
+
+维护者的长期偏好在仓库根目录的 [AGENTS.md](../../AGENTS.md)：不擅自改系统网络，登录要能和代理 TUN、游戏 VPN、VMware / Hyper-V 共存，ePortal 成功是 `result=success` 再加 204 探测，桌面和路由共用标准库 `eportal`，由维护者自己合并 PR。
 
 公开仓库：<https://github.com/mi179/campusnet-guard>
 
@@ -46,7 +48,7 @@ scripts/linux/build_deb.sh          # Debian/Ubuntu 包
 scripts/macos/build_app.sh          # macOS app / DMG / ZIP，只能在 macOS 上跑
 .github/workflows/ci.yml            # push / PR：测试 + 构建，不发布
 .github/workflows/release.yml       # 只有 v* 标签才上传 GitHub Release
-src/cyber_lobster/                  # CLI、GUI、配置、登录、开机自启
+src/campusnet_guard/                  # CLI、GUI、配置、登录、开机自启
 tests/
 ```
 
@@ -69,10 +71,11 @@ OpenWrt / 爱快没有安装包。DEB 依赖 APT 和 `python3-tk`，不能装进
 
 当前默认位置：
 
-- Windows：`%APPDATA%\cyber-lobster\config.json`
-- Linux / macOS：`~/.config/cyber-lobster/config.json`
+- Windows：`%APPDATA%\campusnet-guard\config.json`
+- Linux：`~/.config/campusnet-guard/config.json`
+- macOS：`~/Library/Application Support/campusnet-guard/config.json`
 
-`~/.cyber_lobster_config.json` 只是旧路径，程序会迁移它，不要把它写成新的配置位置。密码不明文落盘。Windows 用 DPAPI；Linux / macOS 用本机密钥和 HMAC-SHA256。
+`cyber-lobster` 目录、`~/.cyber_lobster_config.json` 和 `~/.cyber_lobster_key` 只是旧路径，程序会迁移它们，不要把它们写成新的配置位置。密码不明文落盘。Windows 用 DPAPI；Linux / macOS 用配置目录里的本机密钥和 HMAC-SHA256。
 
 ### 菜单和账号
 

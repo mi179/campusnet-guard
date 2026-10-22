@@ -63,7 +63,7 @@ mkdir -p "$BUILD_DIR" "$ROOT_DIR/dist"
     --icon "$ICON_FILE" \
     --osx-bundle-identifier "blog.journeymind.campusnet-guard" \
     --paths "$ROOT_DIR/src" \
-    --collect-submodules cyber_lobster \
+    --collect-submodules campusnet_guard \
     --hidden-import tkinter \
     --hidden-import tkinter.ttk \
     --hidden-import requests \

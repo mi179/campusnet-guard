@@ -5,8 +5,8 @@ from unittest import TestCase
 from unittest.mock import Mock
 from unittest.mock import patch
 
-from cyber_lobster.config import AccountConfig
-from cyber_lobster import auth_service
+from campusnet_guard.config import AccountConfig
+from campusnet_guard import auth_service
 
 
 class FakePortalCredentials:
@@ -41,7 +41,7 @@ class TestAuthService(TestCase):
             query_string="wlanuserip=1.2.3.4",
         )
 
-        with patch.dict("sys.modules", {"cyber_lobster.network_login": network_login}):
+        with patch.dict("sys.modules", {"campusnet_guard.network_login": network_login}):
             creds = auth_service.credentials_from_account(account)
 
         self.assertEqual(creds.user_id, "u1")
@@ -60,7 +60,7 @@ class TestAuthService(TestCase):
             query_string="qs",
         )
 
-        with patch.dict("sys.modules", {"cyber_lobster.network_login": network_login}):
+        with patch.dict("sys.modules", {"campusnet_guard.network_login": network_login}):
             result = auth_service.login_account(account, max_session_attempts=1, request_retries=2)
 
         self.assertTrue(result.success)
@@ -76,7 +76,7 @@ class TestAuthService(TestCase):
         login = Mock(return_value=SimpleNamespace(success=True, body="{}", error=""))
         network_login = fake_network_login(login_with_session_retry=login)
 
-        with patch.dict("sys.modules", {"cyber_lobster.network_login": network_login}):
+        with patch.dict("sys.modules", {"campusnet_guard.network_login": network_login}):
             result = auth_service.login_plain(
                 "u1",
                 "pw",
@@ -100,11 +100,11 @@ class TestAuthService(TestCase):
         logout = Mock(return_value=SimpleNamespace(success=True, body="{}", error=""))
         network_login = fake_network_login(logout=logout)
 
-        with patch.dict("sys.modules", {"cyber_lobster.network_login": network_login}):
+        with patch.dict("sys.modules", {"campusnet_guard.network_login": network_login}):
             result = auth_service.logout_host("portal")
 
         self.assertTrue(result.success)
-        logout.assert_called_once_with(host="portal")
+        logout.assert_called_once_with(host="portal", user_index="", scheme="http")
 
     def test_error_text_prefers_error_and_flattens_newlines(self):
         result = SimpleNamespace(error="bad\nthing", body="fallback")
@@ -115,7 +115,7 @@ class TestAuthService(TestCase):
         parse = Mock(return_value={"result": "ok"})
         network_login = fake_network_login(parse_login_response=parse)
 
-        with patch.dict("sys.modules", {"cyber_lobster.network_login": network_login}):
+        with patch.dict("sys.modules", {"campusnet_guard.network_login": network_login}):
             message = auth_service.response_message("{}")
 
         self.assertEqual(message, "ok")

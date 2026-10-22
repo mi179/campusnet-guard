@@ -26,7 +26,8 @@ CampusNet Guard is a campus-network auto-authentication and reconnect-on-dropout
 | **CampusNet Guard** | Public product name and release download file names |
 | **campusnet** | Recommended CLI command |
 | **campusnet-guard** | Compatible CLI alias |
-| **cyber-lobster** | Legacy-compatible command / internal Python package name |
+| **campusnet_guard** | Python package name |
+| **cyber-lobster** | Legacy command. Old config directories are migrated on read |
 
 Maintainers and future development should first read the [project context](docs/PROJECT_CONTEXT.md), which records the current release status, build entry points, proxy/TUN compatibility boundaries, and next priorities.
 
@@ -84,34 +85,27 @@ Double-click `1-点我启动-校园网守护.exe`.
 
 ### Step 3: Add an account
 
-Open the GUI's **Advanced** page and click **Add account**:
+The first window asks for the account before anything else:
 
-1. Choose the carrier (China Telecom / Mobile / Unicom / campus network)
-2. Enter your student ID
-3. Enter your password (masked while typing)
-4. Confirm the authentication server address (it differs between schools)
-5. Click **Save and verify**
+1. Enter your student ID and password (the password is masked)
+2. Choose the carrier (China Telecom / Mobile / Unicom / campus network)
+3. Click **验证并保存**
 
-Once verification succeeds the account is saved automatically. The password is never stored in plaintext — it is protected by Windows DPAPI encryption.
+The app performs a real portal login. It saves the account only when the portal returns `result=success` and a separate connectivity probe returns 204. The password is never stored in plaintext. On Windows it is protected with DPAPI.
 
-### Step 4: Start guarding
+### Step 4: Use the main window
 
-Back on the **Home** page, click **Start guarding**. The program checks the network every 10 seconds and re-authenticates automatically when the connection drops.
-
-### Step 5 (optional): Start on boot
-
-Open the **Settings** page and check **Run automatically after boot and guard the campus network**. From then on it starts and enters guard mode at login.
+The main window shows one status: online, offline, authenticating, or a problem with the reason. **登录** and **注销** are on that window. Turn on **断线后自动重连** to log in again after the link drops. **诊断** explains the route, adapters, and a copy-paste fix. The portal host and run-at-login option are under **设置**.
 
 ---
 
-## 🖥️ GUI pages
+## 🖥️ What the window shows
 
-| Page | Function |
+| Screen | What you do there |
 |------|------|
-| **Home** | Start guarding, stop guarding, log out / go offline, test network, live log |
-| **Advanced** | Add accounts, switch between accounts, test login, delete accounts |
-| **Settings** | Check interval, guard on boot, config save location |
-| **Help** | Built-in usage instructions |
+| **First run** | Student ID, password, carrier, then a real verification |
+| **Main** | Status, log in, log out, auto-reconnect, diagnostics |
+| **Settings** | Portal host, http/https, run at login, config path |
 
 ---
 
@@ -139,9 +133,10 @@ UPX is an executable compression tool that can trigger false positives in securi
   - macOS: passwords protected by the current user's local key, config file permission 600
 - **Config file permissions**: `chmod 600`, readable and writable by the current user only
 - **Config paths**:
-  - Windows: `%APPDATA%\cyber-lobster\config.json`
-  - Linux: `~/.config/cyber-lobster/config.json`
-  - macOS: `~/.config/cyber-lobster/config.json`
+  - Windows: `%APPDATA%\campusnet-guard\config.json`
+  - Linux: `~/.config/campusnet-guard/config.json`
+  - macOS: `~/Library/Application Support/campusnet-guard/config.json`
+- Older `cyber-lobster` directories, `~/.cyber_lobster_config.json`, and `~/.cyber_lobster_key` are copied across on the next read. Accounts are not dropped.
 - **Config is separate from the program**: wherever the EXE lives does not affect the config location
 - **No telemetry**: no logs, passwords, cookies, or tokens are collected
 
@@ -302,15 +297,13 @@ Passwords encrypted with Windows DPAPI are bound to the current system user. Aft
 
 ### Q: I have a system proxy, VPN, or TUN mode on — do I need to turn it off first?
 
-Usually not. CampusNet Guard tries to send campus authentication requests directly to the authentication server instead of through the environment proxy.
+Usually not. Login is sent from the physical adapter that can still reach the portal, including when a proxy TUN (mihomo/Clash, sing-box), a game VPN, or a VMware/Hyper-V adapter is present. The app does not change system routes, DNS, or proxy settings.
 
-If login fails, first run:
+If login still fails, the message names the adapter, route, and resolved address, and includes a rule or command you can copy. The same text is available from **诊断** or:
 
 ```bash
-campusnet doctor
+campusnet diagnose
 ```
-
-and look at the "proxy/VPN compatibility" section of the output. Regular users can temporarily pause the proxy/VPN/TUN and retry; advanced users can add the authentication server address to a direct-connect rule.
 
 ### Q: I can't find the run-at-login program?
 
@@ -319,10 +312,10 @@ The autostart program does not show a desktop icon. It runs in the background wi
 ### Q: How do I uninstall?
 
 1. Delete the downloaded program folder
-2. Delete the config file:
-   - Windows: `%APPDATA%\cyber-lobster\`
-   - Linux: `~/.config/cyber-lobster/`
-   - macOS: `~/.config/cyber-lobster/`
+2. Delete the config directory:
+   - Windows: `%APPDATA%\campusnet-guard\`
+   - Linux: `~/.config/campusnet-guard/`
+   - macOS: `~/Library/Application Support/campusnet-guard/`
 
 ---
 

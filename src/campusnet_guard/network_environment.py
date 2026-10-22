@@ -59,8 +59,11 @@ SUSPICIOUS_INTERFACE_KEYWORDS = (
 
 VIRTUAL_INTERFACE_KEYWORDS = (
     "vmware",
-    "virtualbox",
+    "vmnet",
+    "vethernet",
     "hyper-v",
+    "virtualbox",
+    "vbox",
     "loopback",
 )
 
@@ -205,10 +208,13 @@ def _candidate_interface_lines(output: str) -> list[str]:
 
 def _looks_suspicious_interface(line: str) -> bool:
     lowered = line.lower()
+    # mihomo 未命名时网卡就叫 Meta，后面可能带数字。不要用子串去撞别的名字。
+    if re.search(r"(^|[^a-z0-9])meta\d*($|[^a-z0-9])", lowered):
+        return True
     if any(word in lowered for word in SUSPICIOUS_INTERFACE_KEYWORDS):
         return True
     if any(word in lowered for word in VIRTUAL_INTERFACE_KEYWORDS):
-        return False
+        return True
     return False
 
 

@@ -8,7 +8,7 @@ from unittest import TestCase
 from unittest.mock import Mock
 from unittest.mock import patch
 
-from cyber_lobster.config import GlobalConfig
+from campusnet_guard.config import GlobalConfig
 
 
 class FakePortalCredentials:
@@ -17,8 +17,8 @@ class FakePortalCredentials:
 
 
 def import_cli():
-    sys.modules.pop("cyber_lobster.cli", None)
-    return importlib.import_module("cyber_lobster.cli")
+    sys.modules.pop("campusnet_guard.cli", None)
+    return importlib.import_module("campusnet_guard.cli")
 
 
 def fake_network_login(**overrides):
@@ -65,7 +65,7 @@ class TestCliMain(TestCase):
     def test_no_args_enters_menu_entry(self):
         cli = import_cli()
         fake_menu = SimpleNamespace(main=lambda: 23)
-        with patch.dict(sys.modules, {"cyber_lobster.menu": fake_menu}):
+        with patch.dict(sys.modules, {"campusnet_guard.menu": fake_menu}):
             with self.assertRaises(SystemExit) as raised:
                 cli.main([])
 
@@ -76,7 +76,7 @@ class TestCliMain(TestCase):
         sys.modules.pop("exe_main", None)
         fake_menu = SimpleNamespace(main=lambda: 0)
 
-        with patch.dict(sys.modules, {"cyber_lobster.menu": fake_menu}):
+        with patch.dict(sys.modules, {"campusnet_guard.menu": fake_menu}):
             with self.assertRaises(SystemExit):
                 cli.main([])
 
@@ -101,7 +101,7 @@ class TestCliMain(TestCase):
             login_with_session_retry=login,
         )
 
-        with patch.dict(sys.modules, {"cyber_lobster.network_login": network_login}):
+        with patch.dict(sys.modules, {"campusnet_guard.network_login": network_login}):
             with patch.object(cli, "load_config", return_value=cfg):
                 with patch.object(cli, "save_config", return_value=True) as save:
                     code = cli.cmd_switch(args)
@@ -109,7 +109,7 @@ class TestCliMain(TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(cfg.current_user_id, "new")
         save.assert_called_once_with(cfg)
-        logout.assert_called_once_with(host="portal")
+        logout.assert_called_once_with(host="portal", user_index="", scheme="http")
         login.assert_called_once()
 
     def test_switch_no_logout_skips_old_account_logout(self):
@@ -157,7 +157,8 @@ class TestCliMain(TestCase):
                         "format_network_environment_lines",
                         return_value=["系统代理: [正常] 未开启"],
                     ) as format_lines:
-                        code = cli.cmd_doctor(SimpleNamespace())
+                        with patch.object(cli, "collect_host_path", return_value=SimpleNamespace(lines=["登录将从 WLAN 发出。"], scheme="http")):
+                            code = cli.cmd_doctor(SimpleNamespace())
 
         self.assertEqual(code, 0)
         collect.assert_called_once_with()
@@ -171,7 +172,7 @@ class TestCliMain(TestCase):
     def test_autostart_enable_updates_system_and_config(self):
         cli = import_cli()
         cfg = GlobalConfig(auto_start=False, auto_auth=False)
-        startup_module = ModuleType("cyber_lobster.startup")
+        startup_module = ModuleType("campusnet_guard.startup")
         startup_module.StartupError = RuntimeError
         startup_module.enable_startup = Mock(
             return_value=SimpleNamespace(
@@ -184,7 +185,7 @@ class TestCliMain(TestCase):
         startup_module.disable_startup = Mock()
         startup_module.get_startup_status = Mock()
 
-        with patch.dict(sys.modules, {"cyber_lobster.startup": startup_module}):
+        with patch.dict(sys.modules, {"campusnet_guard.startup": startup_module}):
             with patch.object(cli, "load_config", return_value=cfg):
                 with patch.object(cli, "save_config", return_value=True) as save:
                     code = cli.cmd_autostart(SimpleNamespace(action="enable", mode="gui"))
@@ -198,7 +199,7 @@ class TestCliMain(TestCase):
     def test_autostart_disable_updates_system_and_config(self):
         cli = import_cli()
         cfg = GlobalConfig(auto_start=True, auto_auth=True)
-        startup_module = ModuleType("cyber_lobster.startup")
+        startup_module = ModuleType("campusnet_guard.startup")
         startup_module.StartupError = RuntimeError
         startup_module.enable_startup = Mock()
         startup_module.disable_startup = Mock(
@@ -211,7 +212,7 @@ class TestCliMain(TestCase):
         )
         startup_module.get_startup_status = Mock()
 
-        with patch.dict(sys.modules, {"cyber_lobster.startup": startup_module}):
+        with patch.dict(sys.modules, {"campusnet_guard.startup": startup_module}):
             with patch.object(cli, "load_config", return_value=cfg):
                 with patch.object(cli, "save_config", return_value=True) as save:
                     code = cli.cmd_autostart(SimpleNamespace(action="disable", mode="gui"))
@@ -228,11 +229,12 @@ class TestCliMain(TestCase):
         logout = Mock(return_value=logout_result)
         network_login = fake_network_login(logout=logout)
 
-        with patch.dict(sys.modules, {"cyber_lobster.network_login": network_login}):
-            code = cli.cmd_logout(SimpleNamespace(host="portal"))
+        with patch.dict(sys.modules, {"campusnet_guard.network_login": network_login}):
+            with patch.object(cli, "load_config", return_value=GlobalConfig()):
+                code = cli.cmd_logout(SimpleNamespace(host="portal"))
 
         self.assertEqual(code, 0)
-        logout.assert_called_once_with(host="portal")
+        logout.assert_called_once_with(host="portal", user_index="", scheme="http")
 
     def test_login_current_uses_saved_account(self):
         cli = import_cli()
@@ -244,7 +246,7 @@ class TestCliMain(TestCase):
         login = Mock(return_value=login_result)
         network_login = fake_network_login(login_with_session_retry=login)
 
-        with patch.dict(sys.modules, {"cyber_lobster.network_login": network_login}):
+        with patch.dict(sys.modules, {"campusnet_guard.network_login": network_login}):
             with patch.object(cli, "load_config", return_value=cfg):
                 code = cli.cmd_login(SimpleNamespace(current=True, user_id="", password="", service="DX", host="portal"))
 
@@ -274,17 +276,17 @@ class TestCliMain(TestCase):
             "hidden",
             "LT",
             "portal",
-            max_session_attempts=3,
-            request_retries=3,
+            max_session_attempts=1,
+            request_retries=0,
         )
 
     def test_login_without_args_prints_usage_without_network_dependency(self):
         cli = import_cli()
-        sys.modules.pop("cyber_lobster.network_login", None)
+        sys.modules.pop("campusnet_guard.network_login", None)
         code = cli.cmd_login(SimpleNamespace(current=False, user_id="", password="", service="DX", host="portal"))
 
         self.assertEqual(code, 1)
-        self.assertNotIn("cyber_lobster.network_login", sys.modules)
+        self.assertNotIn("campusnet_guard.network_login", sys.modules)
 
     def test_verify_missing_password_does_not_attempt_network_login(self):
         cli = import_cli()

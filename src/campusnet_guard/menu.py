@@ -7,16 +7,16 @@ import time
 import getpass
 from datetime import datetime
 
-from cyber_lobster import __version__
-from cyber_lobster.logger import configure_stdio, info, warn, error, success, notify_win32
-from cyber_lobster.config import (
+from campusnet_guard import __version__
+from campusnet_guard.logger import configure_stdio, info, warn, error, success, notify_win32
+from campusnet_guard.config import (
     load as load_config,
     save as save_config,
     config_path,
     GlobalConfig,
     AccountConfig,
 )
-from cyber_lobster.auth_service import (
+from campusnet_guard.auth_service import (
     error_text,
     login_account,
     login_plain,
@@ -24,15 +24,15 @@ from cyber_lobster.auth_service import (
     password_available,
     response_message,
 )
-from cyber_lobster.constants import (
+from campusnet_guard.constants import (
     CHECK_TIMEOUT,
     DEFAULT_HOST,
     SERVICE_MENU,
     SERVICE_NAMES,
     WATCH_INTERVAL,
 )
-from cyber_lobster.network import check_connectivity
-from cyber_lobster.help_text import print_user_guide
+from campusnet_guard.network import check_connectivity
+from campusnet_guard.help_text import print_user_guide
 
 
 def _ts() -> str:
@@ -245,22 +245,9 @@ def run_watch_loop(cfg: GlobalConfig) -> int:
 
 # ── 唯一极客 Logo ──
 
-LOGO = r"""
-██████╗ ██╗   ██╗██████╗ ███████╗██████╗
-██╔════╝╚██╗ ██╔╝██╔══██╗██╔════╝██╔══██╗
-██║      ╚████╔╝ ██████╔╝█████╗  ██████╔╝
-██║       ╚██╔╝  ██╔══██╗██╔══╝  ██╔══██╗
-╚██████╗   ██║   ██████╔╝███████╗██║  ██║
- ╚═════╝   ╚═╝   ╚═════╝ ╚══════╝╚═╝  ╚═╝
-██╗      ██████╗ ██████╗ ███████╗████████╗███████╗██████╗
-██║     ██╔═══██╗██╔══██╗██╔════╝╚══██╔══╝██╔════╝██╔══██╗
-██║     ██║   ██║██████╔╝███████╗   ██║   █████╗  ██████╔╝
-██║     ██║   ██║██╔══██╗╚════██║   ██║   ██╔══╝  ██╔══██╗
-███████╗╚██████╔╝██████╔╝███████║   ██║   ███████╗██║  ██║
-╚══════╝ ╚═════╝ ╚═════╝ ╚══════╝   ╚═╝   ╚══════╝╚═╝  ╚═╝
-
- ✦ HUBT Network Guardian · 7x24 Zero Drop ✦
-╔════════════════════════════════════════════════════════════╗
+LOGO = """
+校园网守护  CampusNet Guard
+════════════════════════════════════════
 """
 
 
@@ -470,7 +457,7 @@ def entry_point() -> int:
     """统一入口：有参数走 CLI，无参数走自动流。"""
     configure_stdio()
     if len(sys.argv) > 1:
-        from cyber_lobster.cli import main as cli_main
+        from campusnet_guard.cli import main as cli_main
         return cli_main()
 
     return main()

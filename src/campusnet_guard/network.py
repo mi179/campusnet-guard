@@ -1,13 +1,15 @@
 """网络连通性检测（基于 ping / HTTP）。"""
 
+import http.client
 import subprocess
 import re
 import statistics
 import sys
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Callable, Optional
 from urllib.error import HTTPError, URLError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.parse import urlsplit, urlunsplit
+from urllib.request import HTTPHandler, HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 
 @dataclass
@@ -146,15 +148,53 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def _probe_connectivity(probe: ConnectivityProbe, timeout: float) -> bool:
-    request = Request(
-        probe.url,
-        headers={
-            "User-Agent": "campusnet-guard/1.0",
-            "Cache-Control": "no-cache",
-        },
-    )
-    opener = build_opener(_NoRedirect)
+class _BoundHTTPHandler(HTTPHandler):
+    """把探测绑定到指定源地址。ProxyHandler({}) 同时丢掉环境代理。"""
+
+    def __init__(self, source_ip: str) -> None:
+        super().__init__()
+        self.source_ip = source_ip
+
+    def http_open(self, req):
+        return self.do_open(
+            http.client.HTTPConnection,
+            req,
+            source_address=(self.source_ip, 0),
+        )
+
+
+def build_probe_opener(source_ip: str | None = None):
+    handlers = [ProxyHandler({})]
+    if source_ip:
+        handlers.append(_BoundHTTPHandler(source_ip))
+    handlers.append(_NoRedirect())
+    return build_opener(*handlers)
+
+
+def _probe_url(probe: ConnectivityProbe, address: str | None) -> tuple[str, dict[str, str]]:
+    headers = {
+        "User-Agent": "campusnet-guard/1.0",
+        "Cache-Control": "no-cache",
+    }
+    parts = urlsplit(probe.url)
+    if not address or address == parts.hostname:
+        return probe.url, headers
+    port = f":{parts.port}" if parts.port else ""
+    url = urlunsplit((parts.scheme, f"{address}{port}", parts.path, parts.query, ""))
+    if parts.hostname:
+        headers["Host"] = parts.hostname
+    return url, headers
+
+
+def _probe_connectivity(
+    probe: ConnectivityProbe,
+    timeout: float,
+    source_ip: str | None = None,
+    address: str | None = None,
+) -> bool:
+    url, headers = _probe_url(probe, address)
+    request = Request(url, headers=headers)
+    opener = build_probe_opener(source_ip)
 
     try:
         with opener.open(request, timeout=timeout) as response:
@@ -172,13 +212,47 @@ def _probe_connectivity(probe: ConnectivityProbe, timeout: float) -> bool:
         return False
 
 
-def check_connectivity(timeout: float = 3.0) -> bool:
+@dataclass(frozen=True)
+class ProbeReport:
+    online: bool
+    detail: str
+
+
+def assess_connectivity(
+    timeout: float = 3.0,
+    source_ip: str | None = None,
+    resolver: Callable[[str], list[str]] | None = None,
+) -> ProbeReport:
+    """外网探测不走环境代理。解析到 fake-ip 时不算已经上网。"""
+    from campusnet_guard.netpath import is_fake_ip, resolve_outside_fake_ip
+
+    notes: list[str] = []
+    for probe in CHECK_PROBES:
+        host = urlsplit(probe.url).hostname or ""
+        address = None
+        if resolver is not None or source_ip:
+            if resolver is not None:
+                found = [ip for ip in resolver(host) if ip]
+                fake = bool(found) and all(is_fake_ip(ip) for ip in found)
+            else:
+                found, fake = resolve_outside_fake_ip(host, source_ip)
+                fake = fake and not any(ip for ip in found if not is_fake_ip(ip))
+            if fake and found:
+                notes.append(f"{host} 解析到 fake-ip {found[0]}")
+                continue
+            real = [ip for ip in found if not is_fake_ip(ip)]
+            address = real[0] if real else None
+        if _probe_connectivity(probe, timeout=timeout, source_ip=source_ip, address=address):
+            return ProbeReport(True, "外网探测返回了预期结果")
+    if notes:
+        return ProbeReport(False, "连通性探测被 fake-ip 劫持：" + "；".join(notes))
+    return ProbeReport(False, "外网探测没有收到 204")
+
+
+def check_connectivity(timeout: float = 3.0, source_ip: str | None = None) -> bool:
     """尝试 HTTP GET 检测外网连通性。
 
     使用明确的 204/固定正文探针，避免校园网认证页重定向被误判为外网可用。
+    探测不使用环境代理。指定源地址时，fake-ip 结果不会被当成已经上网。
     """
-    for probe in CHECK_PROBES:
-        if _probe_connectivity(probe, timeout=timeout):
-            return True
-
-    return False
+    return assess_connectivity(timeout=timeout, source_ip=source_ip).online

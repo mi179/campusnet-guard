@@ -39,9 +39,10 @@ CampusNet Guard（校园网守护）是适配 Ruijie ePortal 的校园网自动�
 | CampusNet Guard | 产品名、窗口标题、官网、Release 文件名 | 是 |
 | campusnet | 推荐 CLI 入口 | 是 |
 | campusnet-guard | CLI 兼容别名、仓库名、发布包名 | 是 |
-| cyber-lobster | 旧版本兼容命令、Python 包名、历史配置目录 | 否，仅兼容 |
+| campusnet_guard | Python 包名，桌面和以后的路由端共用其中的 `eportal` | 否，给开发和打包 |
+| cyber-lobster | 旧命令，以及旧配置目录的迁移来源 | 否，仅兼容 |
 
-暂不重命名 Python 包 `cyber_lobster` 和配置目录 `cyber-lobster`，因为这会影响已有用户配置迁移和历史命令兼容。
+Python 包已经是 `campusnet_guard`，配置目录是 `campusnet-guard`。旧的 `cyber-lobster` 目录和密钥在读取时迁移，旧命令仍然可用。
 
 ## 产品原则
 
@@ -74,7 +75,8 @@ CampusNet Guard（校园网守护）是适配 Ruijie ePortal 的校园网自动�
 - macOS Apple Silicon / Intel 原生 GUI 安装包。
 - Cloudflare Pages 官网：`https://campusnet.journeymind.blog`
 - GitHub Actions 云端构建 Windows、Linux 和 macOS 发布包。
-- 代理/VPN/TUN 兼容性诊断。
+- 代理/VPN/TUN 诊断，以及从物理网卡地址登录。
+- 图形界面的首次验证、状态、登录、注销、自动重连和诊断。
 
 ## 下一步路线
 
@@ -94,10 +96,7 @@ CampusNet Guard（校园网守护）是适配 Ruijie ePortal 的校园网自动�
 
 ### v0.3.x：GUI 产品化
 
-- 首页只保留日常操作和清晰状态。
-- 诊断结果用“问题 + 建议”展示，而不是纯日志。
-- 增加首次使用向导。
-- 增加截图和普通用户教程。
+首页、首次验证和诊断说明已经在当前界面里。还没做的是把多账号切换放进图形界面，以及让普通用户教程和发布截图一直跟界面一致。
 
 ## 暂不做
 
@@ -105,5 +104,4 @@ CampusNet Guard（校园网守护）是适配 Ruijie ePortal 的校园网自动�
 - 自动更新。
 - 商业化。
 - 遥测收集。
-- 自动修改代理/VPN/TUN 设置。
-- 直接重命名 Python 包和配置目录。
+- 未经界面里的明确确认，就修改代理、路由、DNS 或 TUN。

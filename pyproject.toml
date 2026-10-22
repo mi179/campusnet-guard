@@ -35,12 +35,12 @@ Issues = "https://github.com/mi179/campusnet-guard/issues"
 Documentation = "https://github.com/mi179/campusnet-guard#readme"
 
 [project.scripts]
-campusnet = "cyber_lobster.cli:main"
-campusnet-guard = "cyber_lobster.cli:main"
-cyber-lobster = "cyber_lobster.cli:main"
-campusnet-gui = "cyber_lobster.gui:main"
-campusnet-guard-gui = "cyber_lobster.gui:main"
-cyber-lobster-gui = "cyber_lobster.gui:main"
+campusnet = "campusnet_guard.cli:main"
+campusnet-guard = "campusnet_guard.cli:main"
+cyber-lobster = "campusnet_guard.cli:main"
+campusnet-gui = "campusnet_guard.gui:main"
+campusnet-guard-gui = "campusnet_guard.gui:main"
+cyber-lobster-gui = "campusnet_guard.gui:main"
 
 [tool.setuptools]
 py-modules = ["exe_main", "gui_main"]

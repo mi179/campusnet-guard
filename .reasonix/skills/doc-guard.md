@@ -39,11 +39,11 @@ git diff HEAD -- README.md README.zh.md | head -80
 
 | 比对项 | 对照 |
 |--------|------|
-| CLI 子命令 | `src/cyber_lobster/cli.py` 里 `build_parser()` 注册的命令和别名 |
-| 终端菜单 | `src/cyber_lobster/menu.py` 里实际打印的选项 |
-| 版本号 | `src/cyber_lobster/__init__.py` 的 `__version__` 和 `pyproject.toml` 的 `version` |
+| CLI 子命令 | `src/campusnet_guard/cli.py` 里 `build_parser()` 注册的命令和别名 |
+| 终端菜单 | `src/campusnet_guard/menu.py` 里实际打印的选项 |
+| 版本号 | `src/campusnet_guard/__init__.py` 的 `__version__` 和 `pyproject.toml` 的 `version` |
 | 安装包文件名 | `release.yml` 上传的文件，而不是旧的 `cyber-lobster.exe` |
-| 配置路径 | `src/cyber_lobster/config.py` 的默认目录；旧的 `~/.cyber_lobster_config.json` 只算迁移来源 |
+| 配置路径 | `src/campusnet_guard/config.py` 的默认目录；旧的 `~/.cyber_lobster_config.json` 只算迁移来源 |
 | 本次新增行为 | README 中英两边是否都写到了 |
 
 判定：

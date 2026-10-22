@@ -2,7 +2,7 @@
 
 import sys
 
-from cyber_lobster.menu import (
+from campusnet_guard.menu import (
     main,
     run_setup_wizard,
     run_watch_loop,
@@ -10,10 +10,10 @@ from cyber_lobster.menu import (
 )
 
 def entry_point() -> int:
-    from cyber_lobster.logger import configure_stdio
+    from campusnet_guard.logger import configure_stdio
     configure_stdio()
     if len(sys.argv) > 1:
-        from cyber_lobster.cli import main as cli_main
+        from campusnet_guard.cli import main as cli_main
         return cli_main()
 
     return main()

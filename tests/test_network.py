@@ -3,9 +3,10 @@
 from unittest import TestCase
 from unittest.mock import patch
 
-from cyber_lobster.network import (
+from campusnet_guard.network import (
     _parse_ping_summary,
     _parse_rtts,
+    assess_connectivity,
     check_connectivity,
 )
 
@@ -31,15 +32,20 @@ class TestPingParsing(TestCase):
 class TestConnectivity(TestCase):
     def test_check_connectivity_requires_successful_probe(self):
         with patch(
-            "cyber_lobster.network._probe_connectivity",
+            "campusnet_guard.network._probe_connectivity",
             side_effect=[False, False, False, False],
         ):
             self.assertFalse(check_connectivity())
 
     def test_check_connectivity_succeeds_on_first_valid_probe(self):
         with patch(
-            "cyber_lobster.network._probe_connectivity",
+            "campusnet_guard.network._probe_connectivity",
             side_effect=[False, True],
         ) as probe:
             self.assertTrue(check_connectivity())
             self.assertEqual(probe.call_count, 2)
+
+    def test_fake_ip_answers_are_not_treated_as_online(self):
+        report = assess_connectivity(resolver=lambda _host: ["198.18.0.8"])
+        self.assertFalse(report.online)
+        self.assertIn("fake-ip", report.detail)

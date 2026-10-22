@@ -25,19 +25,19 @@ trap 'rm -rf "$BUILD_DIR"' EXIT
 install -d \
     "$PACKAGE_ROOT/DEBIAN" \
     "$PACKAGE_ROOT/usr/bin" \
-    "$PACKAGE_ROOT/usr/lib/python3/dist-packages/cyber_lobster" \
+    "$PACKAGE_ROOT/usr/lib/python3/dist-packages" \
     "$PACKAGE_ROOT/usr/lib/systemd/user" \
     "$PACKAGE_ROOT/usr/share/applications" \
     "$PACKAGE_ROOT/usr/share/icons/hicolor/scalable/apps" \
     "$PACKAGE_ROOT/usr/share/doc/$PACKAGE_NAME"
 
-install -m 0644 \
-    "$ROOT_DIR"/src/cyber_lobster/*.py \
-    "$PACKAGE_ROOT/usr/lib/python3/dist-packages/cyber_lobster/"
+cp -a "$ROOT_DIR/src/campusnet_guard" "$PACKAGE_ROOT/usr/lib/python3/dist-packages/"
+find "$PACKAGE_ROOT/usr/lib/python3/dist-packages/campusnet_guard" -type d -name __pycache__ -prune -exec rm -rf {} +
+find "$PACKAGE_ROOT/usr/lib/python3/dist-packages/campusnet_guard" -name '*.pyc' -delete
 
 install -m 0755 /dev/stdin "$PACKAGE_ROOT/usr/bin/campusnet" <<'EOF'
 #!/usr/bin/python3
-from cyber_lobster.cli import main
+from campusnet_guard.cli import main
 
 raise SystemExit(main())
 EOF
@@ -47,7 +47,7 @@ ln -s campusnet "$PACKAGE_ROOT/usr/bin/cyber-lobster"
 
 install -m 0755 /dev/stdin "$PACKAGE_ROOT/usr/bin/campusnet-gui" <<'EOF'
 #!/usr/bin/python3
-from cyber_lobster.gui import main
+from campusnet_guard.gui import main
 
 raise SystemExit(main())
 EOF
