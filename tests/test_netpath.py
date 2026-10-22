@@ -84,6 +84,7 @@ class TestWindowsFixtures(TestCase):
         self.assertIn("VMware", text)
         self.assertIn("Meta", text)
         self.assertIn("10.20.30.40", text)
+        self.assertNotIn("strict_route", text)
 
     def test_chinese_ipconfig_recognizes_the_same_adapters(self):
         adapters = {adapter.name: adapter for adapter in parse_ipconfig(_text("windows-zh-ipconfig.txt"))}

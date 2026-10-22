@@ -174,13 +174,15 @@ def _default_runner(command: Sequence[str]) -> str:
     completed = subprocess.run(
         list(command),
         capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
         timeout=3,
         check=False,
     )
-    return "\n".join(part for part in (completed.stdout, completed.stderr) if part)
+    raw = completed.stdout or b""
+    if completed.stderr:
+        raw = raw + b"\n" + completed.stderr
+    from campusnet_guard.netpath import decode_console_bytes, oem_code_page
+
+    return decode_console_bytes(raw, oem_code_page())
 
 
 def _interface_commands(system_name: str) -> list[list[str]]:

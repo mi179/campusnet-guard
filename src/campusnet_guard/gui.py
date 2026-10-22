@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import queue
+import sys
 import threading
 import time
 import tkinter as tk
@@ -11,6 +12,7 @@ import tkinter.font as tkfont
 from tkinter import ttk
 
 from campusnet_guard import __version__
+from campusnet_guard.dpi import apply_tk_scaling, enable_dpi_awareness
 from campusnet_guard.auth_service import login_account, login_plain, logout_host
 from campusnet_guard.config import (
     AccountConfig,
@@ -32,6 +34,7 @@ def _font_family(root: tk.Misc) -> str:
         "PingFang SC",
         "Microsoft YaHei UI",
         "Microsoft YaHei",
+        "Segoe UI",
         "Noto Sans CJK SC",
         "WenQuanYi Micro Hei",
         "Source Han Sans SC",
@@ -159,7 +162,79 @@ def _apply_theme(root: tk.Misc, palette: Palette, family: str) -> ttk.Style:
     root.option_add("*TCombobox*Listbox.font", (family, 12))
     root.option_add("*TCombobox*Listbox.selectBackground", palette.accent)
     root.option_add("*TCombobox*Listbox.selectForeground", palette.on_accent)
+    style.configure(
+        "Vertical.TScrollbar",
+        background=palette.card,
+        troughcolor=palette.bg,
+        bordercolor=palette.bg,
+        arrowcolor=palette.ink,
+    )
+    style.map("Vertical.TScrollbar", background=[("active", palette.line), ("pressed", palette.line)])
     return style
+
+
+def fitted_window(
+    screen_w: int,
+    screen_h: int,
+    prefer_w: int = 480,
+    prefer_h: int = 720,
+) -> tuple[int, int]:
+    """初始大小不超过可用屏幕的 85%，也不超过屏幕本身。"""
+    height = min(prefer_h, max(1, int(screen_h * 0.85)))
+    width = min(prefer_w, max(1, screen_w - 24 if screen_w > 24 else screen_w))
+    if screen_w > 0:
+        width = max(1, min(width, screen_w))
+    if screen_h > 0:
+        height = max(1, min(height, screen_h))
+    return width, height
+
+
+def minimum_size(width: int, height: int, prefer_w: int = 360, prefer_h: int = 420) -> tuple[int, int]:
+    """最小尺寸大约 360×420，但不能比当前窗口还大。"""
+    return min(prefer_w, max(1, width)), min(prefer_h, max(1, height))
+
+
+def wheel_steps(delta: int, platform: str = "") -> int:
+    """yview_scroll 的步数。正数把内容往下滚。"""
+    if platform.lower().startswith("darwin"):
+        if delta > 0:
+            return -1
+        if delta < 0:
+            return 1
+        return 0
+    if delta == 0:
+        return 0
+    step = int(-delta / 120)
+    if step == 0:
+        step = -1 if delta > 0 else 1
+    return step
+
+
+class PageScroll(ttk.Frame):
+    """主内容放进 Canvas，窗口矮于内容时可以滚动。"""
+
+    def __init__(self, parent: tk.Misc, background: str) -> None:
+        super().__init__(parent)
+        self.canvas = tk.Canvas(self, highlightthickness=0, bd=0, bg=background)
+        self.canvas._page_canvas = True  # type: ignore[attr-defined]
+        self.scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=self.scrollbar.set)
+        self.scrollbar.pack(side="right", fill="y")
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.inner = ttk.Frame(self.canvas)
+        self._window = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
+        self.inner.bind("<Configure>", self._on_inner)
+        self.canvas.bind("<Configure>", self._on_canvas)
+
+    def _on_inner(self, _event: tk.Event | None = None) -> None:
+        self.canvas.configure(scrollregion=self.canvas.bbox("all") or (0, 0, 0, 0))
+
+    def _on_canvas(self, event: tk.Event) -> None:
+        self.canvas.itemconfigure(self._window, width=event.width)
+
+    def refresh(self) -> None:
+        self.inner.update_idletasks()
+        self._on_inner()
 
 
 class CampusNetApp(tk.Tk):
@@ -169,7 +244,9 @@ class CampusNetApp(tk.Tk):
         start_checks: bool = True,
         appearance: str | None = None,
     ) -> None:
+        enable_dpi_awareness()
         super().__init__()
+        apply_tk_scaling(self)
         self.autostart_mode = autostart
         self.cfg = load_config()
         self.events: queue.Queue[tuple[str, object]] = queue.Queue()
@@ -186,6 +263,9 @@ class CampusNetApp(tk.Tk):
         self._build()
         self._show_setup() if not self.cfg.has_accounts() else self._show_main()
         self._drain_after = self.after(150, self._drain)
+        self.bind_all("<MouseWheel>", self._on_mousewheel)
+        self.bind_all("<Button-4>", self._on_button4)
+        self.bind_all("<Button-5>", self._on_button5)
         self.protocol("WM_DELETE_WINDOW", self._close)
         if start_checks and self.cfg.has_accounts():
             self.after(250, self._refresh_status)
@@ -194,17 +274,14 @@ class CampusNetApp(tk.Tk):
                 self.after(0, self.iconify)
 
     def _place_window(self) -> None:
-        width, height = 460, 680
         screen_w = self.winfo_screenwidth()
         screen_h = self.winfo_screenheight()
-        if screen_w < 500:
-            width = max(400, screen_w - 24)
-        if screen_h < 740:
-            height = max(560, screen_h - 48)
+        width, height = fitted_window(screen_w, screen_h)
         x = max(0, (screen_w - width) // 2)
         y = max(12, (screen_h - height) // 3)
         self.geometry(f"{width}x{height}+{x}+{y}")
-        self.minsize(400, 560)
+        self.minsize(*minimum_size(width, height))
+        self.resizable(True, True)
 
     def _page(self, parent: tk.Misc) -> ttk.Frame:
         page = ttk.Frame(parent, padding=(28, 26, 28, 24))
@@ -223,8 +300,9 @@ class CampusNetApp(tk.Tk):
         return ttk.Button(parent, text=text, command=command, style=style_name)
 
     def _build(self) -> None:
-        self.body = ttk.Frame(self)
-        self.body.pack(fill="both", expand=True)
+        self.page_scroll = PageScroll(self, self.palette.bg)
+        self.page_scroll.pack(fill="both", expand=True)
+        self.body = self.page_scroll.inner
         self.setup_frame = ttk.Frame(self.body)
         self.main_frame = ttk.Frame(self.body)
         self._build_setup()
@@ -340,6 +418,8 @@ class CampusNetApp(tk.Tk):
 
     def _flash(self, text: str, kind: str) -> None:
         self.setup_message.configure(text=text, foreground=self.palette.tone(kind))
+        if getattr(self, "page_scroll", None) is not None:
+            self.page_scroll.refresh()
 
     def _set_busy(self, busy: bool) -> None:
         self.busy = busy
@@ -483,7 +563,46 @@ class CampusNetApp(tk.Tk):
         self._stop_watch()
         self.destroy()
 
+    def _wheel_target(self, event: tk.Event):
+        try:
+            widget = self.winfo_containing(event.x_root, event.y_root)
+        except tk.TclError:
+            return None
+        while widget is not None:
+            if isinstance(widget, tk.Text):
+                return widget
+            if getattr(widget, "_page_canvas", False):
+                return widget
+            widget = getattr(widget, "master", None)
+        return None
+
+    def _scroll_units(self, event: tk.Event, units: int) -> str | None:
+        if not units:
+            return None
+        target = self._wheel_target(event)
+        if target is None:
+            return None
+        try:
+            target.yview_scroll(units, "units")
+        except tk.TclError:
+            return None
+        return "break"
+
+    def _on_mousewheel(self, event: tk.Event) -> str | None:
+        return self._scroll_units(event, wheel_steps(int(getattr(event, "delta", 0) or 0), sys.platform))
+
+    def _on_button4(self, event: tk.Event) -> str | None:
+        return self._scroll_units(event, -1)
+
+    def _on_button5(self, event: tk.Event) -> str | None:
+        return self._scroll_units(event, 1)
+
     def destroy(self) -> None:
+        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            try:
+                self.unbind_all(sequence)
+            except tk.TclError:
+                pass
         after_id = getattr(self, "_drain_after", None)
         if after_id is not None:
             try:
@@ -554,9 +673,14 @@ class SettingsWindow(tk.Toplevel):
         self.app = app
         self.title("设置")
         self.configure(bg=app.palette.bg)
-        self.geometry("460x560")
+        width, height = fitted_window(app.winfo_screenwidth(), app.winfo_screenheight(), 480, 640)
+        self.geometry(f"{width}x{height}")
+        self.minsize(*minimum_size(width, height))
+        self.resizable(True, True)
         self.transient(app)
-        page = ttk.Frame(self, padding=(24, 22))
+        scroll = PageScroll(self, app.palette.bg)
+        scroll.pack(fill="both", expand=True)
+        page = ttk.Frame(scroll.inner, padding=(24, 22))
         page.pack(fill="both", expand=True)
         ttk.Label(page, text="设置", style="Title.TLabel").pack(anchor="w")
         shell = app._card(page)
@@ -624,7 +748,10 @@ class DiagnosticsWindow(tk.Toplevel):
         palette = app.palette
         self.title("诊断")
         self.configure(bg=palette.bg)
-        self.geometry("680x600")
+        width, height = fitted_window(app.winfo_screenwidth(), app.winfo_screenheight(), 720, 640)
+        self.geometry(f"{width}x{height}")
+        self.minsize(*minimum_size(width, height))
+        self.resizable(True, True)
         page = ttk.Frame(self, padding=(24, 22, 24, 16))
         page.pack(fill="both", expand=True)
         ttk.Label(page, text="诊断", style="Title.TLabel").pack(anchor="w")
@@ -635,12 +762,17 @@ class DiagnosticsWindow(tk.Toplevel):
             wraplength=620,
             justify="left",
         ).pack(anchor="w", pady=(6, 16))
+        log_row = ttk.Frame(page)
+        log_row.pack(fill="both", expand=True)
+        log_scroll = ttk.Scrollbar(log_row, orient="vertical")
         self.text = tk.Text(
-            page, wrap="word", bg=palette.field, fg=palette.ink, insertbackground=palette.ink,
+            log_row, wrap="word", bg=palette.field, fg=palette.ink, insertbackground=palette.ink,
             relief="flat", highlightthickness=1, highlightbackground=palette.line, highlightcolor=palette.accent,
-            font=(app._font, 12), padx=16, pady=14, bd=0,
+            font=(app._font, 12), padx=16, pady=14, bd=0, yscrollcommand=log_scroll.set,
         )
-        self.text.pack(fill="both", expand=True)
+        log_scroll.configure(command=self.text.yview)
+        log_scroll.pack(side="right", fill="y")
+        self.text.pack(side="left", fill="both", expand=True)
         self._queue: queue.Queue[str] = queue.Queue()
         app._button(page, "重新诊断", self._load).pack(fill="x", pady=(16, 0))
         if preset is not None:

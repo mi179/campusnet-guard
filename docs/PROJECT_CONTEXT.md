@@ -10,7 +10,7 @@
 - 当前支持的安装包：Windows x64、Debian/Ubuntu（架构无关 DEB）、macOS Apple Silicon、macOS Intel
 - OpenWrt / 爱快等软路由只支持在设备上用源码跑 CLI，没有 ipk 或其它路由安装包
 - Python 包版本同时维护在 `pyproject.toml` 与 `src/campusnet_guard/__init__.py`
-- 最近一次完整本地测试：84 项 `unittest` 通过
+- 最近一次完整本地测试：104 项 `unittest` 通过
 
 ## 已发布安装包
 
@@ -54,7 +54,8 @@ macOS 自动构建包目前是临时签名，没有 Apple Developer ID 签名与
 ## GUI 与启动行为
 
 - Windows、Linux、macOS 共用 `src/campusnet_guard/gui.py`。
-- 窗口按屏幕尺寸收进 460×680 左右。小屏会再缩小，但不会小于 400×560。
+- 创建 Tk 之前声明 Per-Monitor DPI（失败再退到系统级和 `SetProcessDPIAware`）。Tk 的缩放用 `winfo_fpixels('1i') / 72`。Windows 打包清单声明 `dpiAware` 为 `true/PM`、`dpiAwareness` 为 `PerMonitorV2`。字体用系统字体的磅值（Windows 优先微软雅黑 UI，其次 Segoe UI），不用像素字号。
+- 主窗口和设置放在可滚动区域里，诊断日志自己有滚动条。初始高度不超过屏幕的 85%，可以拉大缩小。最小大约 360×420，但不会比当前窗口更大。
 - 界面用 ttk 的 clam 引擎画浅色和深色。启动时读 Windows 的 `AppsUseLightTheme`、macOS 的 `AppleInterfaceStyle`，以及 Linux 的 GNOME color-scheme、GTK 主题或 KDE `ColorScheme`。没有用 sv-ttk 或 ttkbootstrap：它们带主题文件，而 Debian 包只依赖 `python3-tk`，现有的 Windows / macOS / deb 打包放不进去。
 - Windows 开机启动使用当前用户注册表 `HKCU Run`。
 - Linux 使用 `~/.config/autostart/campusnet-guard.desktop`。
@@ -88,11 +89,13 @@ macOS 自动构建包目前是临时签名，没有 Apple Developer ID 签名与
 
 登录先看系统路由和网卡，选出还能连上门户的物理网卡地址，并把登录和 204 探测从那个源地址发出。`requests` 会话关闭 `trust_env`，探测用空的 `ProxyHandler`，两者都不跟环境代理走。
 
-会认成虚拟网卡、并且不会拿来当登录源地址的包括：mihomo 默认设备名 `Meta`、Clash、sing-box、`tun` / `utun`、WireGuard，以及 VMware `vmnet`、Hyper-V `vEthernet`、VirtualBox。空闲的虚拟网卡会写进诊断，但不会被说成失败原因。门户如果写成数字 IPv4，就不会被 fake-ip（`198.18.0.0/15`）换掉。
+Windows 上这一步走 `GetAdaptersAddresses`、`GetIpForwardTable2` 和 `GetBestRoute2`，直接拿接口索引、IfType、IPv4 和网关。不再把本地化的 `ipconfig` / `route print` 当主路径。API 失败，或者结果里一块物理网卡都没有时，才退回文本，并且按 OEM 代码页解码（简体中文是 cp936）。Linux 和 macOS 仍解析 `ip route`、`ifconfig` 和 `netstat -rn`。
 
-源地址绑定不是在每一种操作系统上都能压过更具体的 TUN 路由。连不上时，登录失败和 `campusnet diagnose` 用中文写出网卡、路由和解析结果，并附上可复制的直连规则或系统命令。程序不执行这些命令，也不改路由、DNS 或系统代理。
+虚拟网卡看 IfType（隧道、PPP、专用虚拟）以及名称、描述里的关键字：Wintun、TAP、sing-tun、Meta、VMware、VirtualBox、Hyper-V、WSL，还有常见游戏加速器。其余以太网和 WLAN，只要有可用 IPv4 和网关，就算物理网卡；静态地址也算，不要求 DHCP 标志。会因此排除、并且不会拿来当登录源地址的包括：mihomo 默认设备名 `Meta`、Clash、sing-box、`tun` / `utun`、WireGuard，以及 VMware `vmnet`、Hyper-V `vEthernet`、VirtualBox。空闲的虚拟网卡会写进诊断，但不会被说成失败原因。门户如果写成数字 IPv4，就不会被 fake-ip（`198.18.0.0/15`）换掉。
 
-单元测试用录下来的 `route print`、`ipconfig /all`、`ip route` 和 `netstat -rn` 夹具覆盖 Windows、Linux 和 macOS。CI 能证明解析和选路。它不能代替一台开着 TUN 的 Windows 校园网机器。
+TUN 占着更具体的默认路由时，仍然从物理网卡的源地址发起连接。若路由落在 sing-box 风格的 TUN 上，而且这个连接还是失败，诊断会写明是 `strict_route`，并同时给出两套可复制配置：sing-box 的 `route_exclude_address` 加 `ip_cidr` → `direct`，以及 mihomo 的 `tun.route-exclude-address` 加 `IP-CIDR,DIRECT,no-resolve`。mihomo 的 `Meta` 不会被说成 strict_route。程序不执行这些配置，也不改路由、DNS 或系统代理。
+
+单元测试用录下来的 `route print`、`ipconfig /all`、`ip route` 和 `netstat -rn` 夹具覆盖 Windows、Linux 和 macOS，另有 cp936 字节的中文 `ipconfig` / `route print`。CI 能证明解析、选路和结构体偏移。它不能代替一台开着 TUN 的 Windows 校园网机器，也不能证明 Per-Monitor DPI 在真机上不再发糊。
 
 ## 安全与产品原则
 
@@ -105,6 +108,6 @@ macOS 自动构建包目前是临时签名，没有 Apple Developer ID 签名与
 
 ## 后续工作优先级
 
-1. 在真实的 Windows 校园网、以及开着 mihomo / 游戏加速器 TUN 的 macOS、Ubuntu 上核对源地址绑定。CI 里的夹具不能代替这一步。
+1. 在真实的 Windows 校园网、以及开着 mihomo / sing-box / 游戏加速器 TUN 的 macOS、Ubuntu 上核对源地址绑定和 strict_route。CI 里的夹具不能代替这一步，也不能证明 Per-Monitor 清单已经消除窗口发糊。
 2. 配置 Apple Developer ID 签名和公证。
 3. 再考虑自动更新和 CLI `--json`。

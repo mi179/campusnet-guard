@@ -47,6 +47,13 @@ def find_pyinstaller() -> list[str]:
     return []
 
 
+def manifest_args(platform: str, root: Path) -> list[str]:
+    """只在 Windows 上嵌入 DPI 清单。macOS 的 PyInstaller 不认这份清单。"""
+    if platform != "win32":
+        return []
+    return ["--manifest", str(root / "assets" / "windows-dpi.manifest")]
+
+
 def _common_args() -> list[str]:
     return [
         "--onefile",
@@ -74,7 +81,7 @@ def _common_args() -> list[str]:
         "--hidden-import", "certifi",
         "--hidden-import", "idna",
         "--hidden-import", "msvcrt",
-    ]
+    ] + manifest_args(sys.platform, Path(__file__).resolve().parent)
 
 
 def _build_target(

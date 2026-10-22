@@ -21,10 +21,13 @@ MIHOMO_DEVICE_NAME = "Meta"
 _META_NAME = re.compile(r"^meta\d*$", re.IGNORECASE)
 _VIRTUAL = re.compile(
     r"(tun|tap|wintun|utun|wireguard|\bwg\d*\b|tailscale|zerotier|clash|mihomo|"
-    r"sing-?box|xray|v2ray|warp|vmnet|vmware|vethernet|hyper-?v|virtualbox|"
-    r"vbox|docker|veth|virbr|npcap|bluetooth|teredo|isatap|\bvpn\b)",
+    r"sing-?box|sing[-_]?tun|xray|v2ray|warp|vmnet|vmware|vethernet|hyper-?v|virtualbox|"
+    r"vbox|docker|veth|virbr|npcap|bluetooth|teredo|isatap|\bvpn\b|wsl|"
+    r"xunyou|qiyou|leigod|gamepp|gearup|exitlag|noping|wtfast|mudfish|pingzapper|"
+    r"迅游|奇游|雷神|腾讯加速|网易uu|uu加速|海豚)",
     re.IGNORECASE,
 )
+_SINGBOX = re.compile(r"sing-?box|sing[-_]?tun|wintun", re.IGNORECASE)
 _PHYSICAL = re.compile(
     r"^(eth\d*|en\d*|eno\d*|ens\d*|enp\S*|em\d*|wlan\d*|wlp\S*|wl\S*|"
     r"wifi\d*|wi-fi|ethernet|usb\d*|wwan\d*|以太网|wlan)$",
@@ -230,10 +233,11 @@ def parse_route_print(text: str) -> list[Route]:
         except ValueError:
             continue
         source = interface if is_ip(interface) else ""
+        on_link = gateway.lower() == "on-link" or gateway == "在链路上"
         routes.append(Route(
             destination=destination,
             prefix=prefix,
-            gateway="" if gateway.lower() == "on-link" else gateway,
+            gateway="" if on_link else gateway,
             interface=interface,
             source=source,
             metric=int(metric) if metric.isdigit() else 0,
@@ -375,6 +379,35 @@ def _adapter_label(adapter: Adapter) -> str:
     return f"{adapter.name}（{address}）"
 
 
+def looks_like_singbox(adapter: Adapter) -> bool:
+    """mihomo 的默认网卡名是 Meta，那不是 sing-box 的 strict_route。"""
+    if _META_NAME.match(adapter.name.strip()):
+        return False
+    return _SINGBOX.search(f"{adapter.name} {adapter.description}") is not None
+
+
+def strict_route_advice(portal_ip: str) -> str:
+    target = portal_ip or "门户地址"
+    return (
+        "从物理网卡源地址发出的连接仍然失败。通往门户的路由在 sing-box 的 TUN 上。"
+        "sing-box 开了 strict_route 时，会丢掉没有从 TUN 出去的包，源地址绑定也会被拦下。\n"
+        "校园网守护不会改 sing-box 或 mihomo。要放行的话，自己复制下面两套里的一套。\n"
+        "\n"
+        "sing-box，写在 tun inbound 里:\n"
+        '  route_exclude_address: ["172.16.0.0/12","10.0.0.0/8"]\n'
+        "再加一条路由规则，ip_cidr 走 direct:\n"
+        '  {"ip_cidr":["172.16.0.0/12","10.0.0.0/8"],"outbound":"direct"}\n'
+        "\n"
+        "mihomo / Clash 的 tun.route-exclude-address:\n"
+        "  - 172.16.0.0/12\n"
+        "  - 10.0.0.0/8\n"
+        "规则最前面:\n"
+        f"  - IP-CIDR,{target}/32,DIRECT,no-resolve\n"
+        "  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve\n"
+        "  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve"
+    )
+
+
 def remedy_text(portal_host: str, portal_ip: str) -> str:
     target = portal_ip or portal_host or "门户地址"
     host_line = ""
@@ -503,7 +536,9 @@ def choose_path(
             for address in adapter.ipv4:
                 if (adapter, address) not in candidates:
                     candidates.append((adapter, address))
+        attempted = False
         for adapter, address in candidates:
+            attempted = True
             reached = False
             try:
                 reached = bool(connect(address, portal_ip, port))
@@ -513,8 +548,15 @@ def choose_path(
                 chosen = (adapter, address)
                 break
             lines.append(f"从 {adapter.name} 的 {address} 连接门户 {portal_ip} 失败。")
+    else:
+        attempted = False
 
+    blocked_by_singbox = bool(
+        attempted and chosen is None and route_adapter is not None and looks_like_singbox(route_adapter)
+    )
     remedies = remedy_text(portal_host, portal_ip)
+    if blocked_by_singbox:
+        remedies = strict_route_advice(portal_ip) + "\n\n" + remedies
     if chosen:
         lines.insert(0, f"登录将从 {chosen[0].name} 的地址 {chosen[1]} 发出。")
         if on_path:
@@ -556,20 +598,57 @@ def tcp_connect(source_ip: str, destination: str, port: int, timeout: float = 2.
         sock.close()
 
 
+def oem_code_page() -> int | None:
+    """管道里的 ipconfig / route 使用 OEM 代码页，不是控制台代码页。"""
+    if not sys_platform_is_windows():
+        return None
+    try:
+        import ctypes
+
+        return int(ctypes.windll.kernel32.GetOEMCP())
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def sys_platform_is_windows() -> bool:
+    import sys
+
+    return sys.platform.startswith("win")
+
+
+def decode_console_bytes(raw: bytes, code_page: int | None = None) -> str:
+    """按 locale / OEM 代码页解码。cp936 不能先按 UTF-8 替换。"""
+    if not raw:
+        return ""
+    if code_page == 936:
+        return raw.decode("cp936", errors="replace")
+    if code_page == 65001:
+        return raw.decode("utf-8", errors="replace")
+    if code_page:
+        try:
+            return raw.decode(f"cp{code_page}", errors="replace")
+        except LookupError:
+            pass
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("gb18030", errors="replace")
+
+
 def _run(command: list[str], timeout: float = 3) -> str:
     try:
         completed = subprocess.run(
             command,
             capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
             timeout=timeout,
             check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return ""
-    return "\n".join(part for part in (completed.stdout, completed.stderr) if part)
+    raw = completed.stdout or b""
+    if completed.stderr:
+        raw = raw + b"\n" + completed.stderr
+    return decode_console_bytes(raw, oem_code_page())
 
 
 def system_resolve(host: str) -> list[str]:
@@ -715,10 +794,19 @@ def collect_host_path(
     else:
         system = "linux"
     run = runner or _run
-    adapters, routes = collect_tables(system, run)
     if resolved is None:
         addresses, _fake = resolve_outside_fake_ip(host)
         resolved = [] if is_ip(host) else addresses
+    portal_hint = host if is_ip(host) else (resolved[0] if resolved else "")
+    snapshot = None
+    if runner is None and system == "windows":
+        from campusnet_guard.winnet import read_windows_snapshot
+
+        snapshot = read_windows_snapshot(portal_hint or None)
+    if snapshot is not None:
+        adapters, routes = snapshot
+    else:
+        adapters, routes = collect_tables(system, run)
     probe = connect if connect is not None else tcp_connect
     return choose_path(
         adapters=adapters,
