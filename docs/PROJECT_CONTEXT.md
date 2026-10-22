@@ -1,13 +1,14 @@
 # CampusNet Guard 项目上下文
 
-> 更新日期：2026-08-31。本文给维护者和后续开发会话使用，记录当前真实状态、关键决策、已知限制和继续工作的入口。
+> 更新日期：2026-10-22。本文给维护者和后续开发会话使用，记录当前真实状态、关键决策、已知限制和继续工作的入口。
 
 ## 当前状态
 
 - 当前正式版本：`v0.1.6`
 - 正式发布页：<https://github.com/mi179/campusnet-guard/releases/tag/v0.1.6>
 - 最新下载页：<https://github.com/mi179/campusnet-guard/releases/latest>
-- 当前支持平台：Windows、Debian/Ubuntu Linux、macOS
+- 当前支持的安装包：Windows x64、Debian/Ubuntu（架构无关 DEB）、macOS Apple Silicon、macOS Intel
+- OpenWrt / 爱快等软路由只支持在设备上用源码跑 CLI，没有 ipk 或其它路由安装包
 - Python 包版本同时维护在 `pyproject.toml` 与 `src/cyber_lobster/__init__.py`
 - 最近一次完整本地测试：49 项 `unittest` 通过
 
@@ -37,16 +38,17 @@ macOS 自动构建包目前是临时签名，没有 Apple Developer ID 签名与
 | Linux 一键安装器 | `scripts/linux/install_deb.sh` |
 | macOS APP/DMG/ZIP | `bash scripts/macos/build_app.sh`（只能在 macOS 构建） |
 | macOS ICNS | `scripts/macos/create_icns.py` |
-| 正式发布工作流 | `.github/workflows/release.yml` |
-| main 最新包工作流 | `.github/workflows/latest-windows.yml` |
+| 测试与构建 | `.github/workflows/ci.yml`（push / pull request，只上传 artifact） |
+| 正式发布工作流 | `.github/workflows/release.yml`（只在 `v*` 标签创建 GitHub Release） |
 
 发布约定：
 
-1. 推送 `main` 自动更新 `latest` Release。
-2. 推送 `v*` 标签自动创建正式 Release。
-3. 正式工作流并行构建 Windows、Linux、Apple Silicon Mac 和 Intel Mac。
-4. macOS 使用 GitHub 的 `macos-15` 与 `macos-15-intel` Runner；Cairo 用于把 SVG 图标转换成 ICNS。
-5. 发布前必须核对实际附件，不以工作流绿色状态代替验包。
+1. 推送 `main` 或打开 pull request 时，CI 跑单元测试并构建 Windows、Debian/Ubuntu、macOS Apple Silicon、macOS Intel。产物留在 Actions，不发布。
+2. 只有推送 `v*` 标签才会创建 GitHub Release 并上传安装包。不含连字符的稳定标签成为 GitHub Latest；名字里含连字符的标签是 prerelease，不抢 Latest。
+3. 下载页只指向 `https://github.com/mi179/campusnet-guard/releases/latest`。不再用滚动的 `latest` 标签跟随 main。
+4. 历史上 `latest-windows.yml` 曾叫 Latest Windows，后来改名为 Latest Packages，每次推 main 都强制移动 `latest` 标签并把它标成 GitHub Latest，因此它和 `v0.1.6` 并列。该工作流已删除。`自动打包发布` 是 `release.yml` 的旧名字，不是另一条流水线。
+5. macOS 使用 GitHub 的 `macos-15` 与 `macos-15-intel` Runner；Cairo 用于把 SVG 图标转换成 ICNS。
+6. 发布前必须核对实际附件，不以工作流绿色状态代替验包。
 
 ## GUI 与启动行为
 
