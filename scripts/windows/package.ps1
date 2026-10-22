@@ -52,6 +52,10 @@ function Invoke-CliSmoke([string]$Arguments) {
     $proc.StartInfo.CreateNoWindow = $true
     $proc.StartInfo.RedirectStandardOutput = $true
     $proc.StartInfo.RedirectStandardError = $true
+    # US-locale runners decode redirected stdout as cp1252. Ask the interpreter
+    # for UTF-8; configure_stdio() still stops a crash if the bootloader ignores this.
+    $proc.StartInfo.Environment["PYTHONUTF8"] = "1"
+    $proc.StartInfo.Environment["PYTHONIOENCODING"] = "utf-8:backslashreplace"
     if (-not $proc.Start()) {
         throw "Failed to start CLI: $Arguments"
     }

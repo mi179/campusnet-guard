@@ -49,6 +49,7 @@ macOS 自动构建包目前是临时签名，没有 Apple Developer ID 签名与
 4. 历史上 `latest-windows.yml` 曾叫 Latest Windows，后来改名为 Latest Packages，每次推 main 都强制移动 `latest` 标签并把它标成 GitHub Latest，因此它和 `v0.1.6` 并列。该工作流已删除。`自动打包发布` 是 `release.yml` 的旧名字，不是另一条流水线。
 5. macOS 使用 GitHub 的 `macos-15` 与 `macos-15-intel` Runner；Cairo 用于把 SVG 图标转换成 ICNS。
 6. 发布前必须核对实际附件，不以工作流绿色状态代替验包。
+7. Windows 打包后的 CLI 冒烟会跑 `--help`。GitHub 的 Windows runner 把重定向输出当成 cp1252，中文帮助会抛出 `UnicodeEncodeError`。这个异常是 `ValueError` 的子类，旧的 Build Packages 分支把它收成「配置文件格式无效」。入口现在只把 stdout/stderr 的错误策略放宽为 `backslashreplace`，不改控制台代码页。
 
 ## GUI 与启动行为
 
