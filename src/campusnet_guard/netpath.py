@@ -442,6 +442,196 @@ def remedy_text(portal_host: str, portal_ip: str) -> str:
     )
 
 
+_WIFI_NAME = re.compile(r"wlan|wi-?fi|无线", re.IGNORECASE)
+_CABLE_NAME = re.compile(r"以太网|ethernet|^eth\d*$|^en\d*$|^eno|^ens|^enp|^em\d*$", re.IGNORECASE)
+def _link_kind(name: str) -> str:
+    if _WIFI_NAME.search(name):
+        return "wifi"
+    if _CABLE_NAME.search(name):
+        return "cable"
+    return "other"
+
+
+def _link_phrase(name: str) -> str:
+    kind = _link_kind(name)
+    if kind == "wifi":
+        return f"Wi-Fi（{name}）"
+    if kind == "cable":
+        return f"网线（{name}）"
+    return f"「{name}」"
+
+
+def _from_link(name: str) -> str:
+    phrase = _link_phrase(name)
+    if _link_kind(name) == "cable":
+        return f"从{phrase}"
+    return f"从 {phrase}"
+
+
+def _plain_virtual_name(adapter: Adapter) -> str:
+    if looks_like_singbox(adapter):
+        return "sing-box"
+    if _META_NAME.match(adapter.name.strip()):
+        return "代理"
+    blob = f"{adapter.name} {adapter.description}".lower()
+    if "vmware" in blob or "vmnet" in adapter.name.lower():
+        return "VMware"
+    if "virtualbox" in blob or "vbox" in blob:
+        return "VirtualBox"
+    if "hyper-v" in blob or "vethernet" in blob:
+        return "Hyper-V"
+    return adapter.name
+
+
+def _proxy_is_on(note: str) -> bool:
+    if not note:
+        return False
+    if any(word in note for word in ("未设置", "未开启", "关闭", "直接访问", "Direct access")):
+        return False
+    return any(word in note for word in ("已设置", "已开启", "模式为"))
+
+
+def _unique(items: list[str]) -> list[str]:
+    found: list[str] = []
+    for item in items:
+        if item and item not in found:
+            found.append(item)
+    return found
+
+
+def _with_plain_summary(technical: list[str], headline: str, notes: list[str]) -> list[str]:
+    """结论和最多三条大白话在前，原来的诊断整段挪到「技术细节」后面。"""
+    kept = [note for note in notes if note.strip()][:3]
+    presented = [headline, ""]
+    presented.extend(kept)
+    if kept:
+        presented.append("")
+    presented.append("技术细节")
+    presented.extend(technical)
+    return presented
+
+
+def _ok_summary(adapter: Adapter, virtual: list[Adapter], proxy_note: str) -> tuple[str, list[str]]:
+    kind = _link_kind(adapter.name)
+    if kind == "wifi":
+        headline = "✅ 一切正常：登录走 Wi-Fi，代理和虚拟网卡没有挡路"
+    elif kind == "cable":
+        headline = "✅ 一切正常：登录走网线，代理和虚拟网卡没有挡路"
+    else:
+        headline = f"✅ 一切正常：登录从「{adapter.name}」发出，代理和虚拟网卡没有挡路"
+    notes = [f"登录{_from_link(adapter.name)}发出。"]
+    if virtual:
+        names = "、".join(_unique([_plain_virtual_name(item) for item in virtual]))
+        notes.append(f"电脑上的 {names} 没有挡住登录页。")
+    if _proxy_is_on(proxy_note):
+        notes.append("系统代理开着，这次登录没有用它。")
+    elif len(notes) == 1:
+        notes.append("能打开登录页。")
+    return headline, notes
+
+
+def _singbox_summary(physical: list[Adapter]) -> tuple[str, list[str]]:
+    if physical:
+        opened = f"{_link_phrase(physical[0].name)}是连着的，但 sing-box 把去登录页的连接丢掉了。"
+    else:
+        opened = "sing-box 把去登录页的连接丢掉了。"
+    return (
+        "❌ sing-box 的 TUN 把登录页拦了，按下面两步做",
+        [
+            opened,
+            "第一步：打开你的代理软件，把「技术细节」里对应的配置贴进去，让校园网地址直接连接。",
+            "第二步：保存后再验证一次。程序不会替你改配置。",
+        ],
+    )
+
+
+def _fake_literal_summary() -> tuple[str, list[str]]:
+    return (
+        "❌ 填写的地址不是学校的登录页",
+        [
+            "这个地址是代理用的假地址，不能拿来登录。",
+            "请改成学校登录页的真实数字地址。",
+        ],
+    )
+
+
+def _fake_dns_summary() -> tuple[str, list[str]]:
+    return (
+        "❌ 登录页的网址被代理换掉了",
+        [
+            "电脑把这个网址换成了代理用的假地址，不是学校的服务器。",
+            "请在代理里把这个网址设成直接连接，或改填登录页的数字地址。",
+            "程序不会替你改代理。",
+        ],
+    )
+
+
+def _unresolved_summary() -> tuple[str, list[str]]:
+    return (
+        "❌ 找不到登录页的地址",
+        [
+            "填写的网址没有得到可用的地址。",
+            "请检查网线或 Wi-Fi，或改填登录页的数字地址。",
+        ],
+    )
+
+
+def _no_nic_summary() -> tuple[str, list[str]]:
+    return (
+        "❌ 没有找到能上网的网卡",
+        [
+            "程序只从校园网的网线或 Wi-Fi 登录。",
+            "虚拟网卡和代理不能用来登录。",
+            "请先连上校园网。程序不会改电脑的网络设置。",
+        ],
+    )
+
+
+def _portal_down_summary(physical: list[Adapter], proxy_note: str, fake_ip: bool) -> tuple[str, list[str]]:
+    if physical:
+        tried = f"已经试过{_from_link(physical[0].name)}连接，登录页没有回应。"
+    else:
+        tried = "登录页没有回应。"
+    notes = [tried, "请确认平时能打开校园网登录页。"]
+    if _proxy_is_on(proxy_note):
+        notes.append("系统代理开着，先关掉再试。程序不会替你改。")
+    elif fake_ip:
+        notes.append("代理可能把网址换成了假地址。可以改填登录页的数字地址。")
+    else:
+        notes.append("如果开了代理或游戏加速器，先暂停后再试。程序不会替你改。")
+    return "❌ 连不上登录页", notes
+
+
+def _present_lines(
+    technical: list[str],
+    *,
+    chosen: tuple[Adapter, str] | None,
+    blocked_by_singbox: bool,
+    fake_ip: bool,
+    portal_ip: str,
+    portal_host: str,
+    adapters: list[Adapter],
+    proxy_note: str,
+) -> list[str]:
+    physical = [adapter for adapter in adapters if adapter.kind == "physical" and adapter.ipv4]
+    virtual = [adapter for adapter in adapters if adapter.kind == "virtual"]
+    if chosen is not None:
+        headline, notes = _ok_summary(chosen[0], virtual, proxy_note)
+    elif blocked_by_singbox:
+        headline, notes = _singbox_summary(physical)
+    elif not portal_ip and is_ip(portal_host) and is_fake_ip(portal_host):
+        headline, notes = _fake_literal_summary()
+    elif not portal_ip and fake_ip:
+        headline, notes = _fake_dns_summary()
+    elif not portal_ip:
+        headline, notes = _unresolved_summary()
+    elif not physical:
+        headline, notes = _no_nic_summary()
+    else:
+        headline, notes = _portal_down_summary(physical, proxy_note, fake_ip)
+    return _with_plain_summary(technical, headline, notes)
+
+
 def choose_path(
     *,
     adapters: list[Adapter],
@@ -570,7 +760,16 @@ def choose_path(
             portal_ip=portal_ip,
             fake_ip=fake_ip,
             reachable=True,
-            lines=lines,
+            lines=_present_lines(
+                lines,
+                chosen=chosen,
+                blocked_by_singbox=False,
+                fake_ip=fake_ip,
+                portal_ip=portal_ip,
+                portal_host=portal_host,
+                adapters=adapters,
+                proxy_note=proxy_note,
+            ),
             remedies=remedies,
         )
 
@@ -580,7 +779,16 @@ def choose_path(
         portal_ip=portal_ip,
         fake_ip=fake_ip,
         reachable=False,
-        lines=lines,
+        lines=_present_lines(
+            lines,
+            chosen=None,
+            blocked_by_singbox=blocked_by_singbox,
+            fake_ip=fake_ip,
+            portal_ip=portal_ip,
+            portal_host=portal_host,
+            adapters=adapters,
+            proxy_note=proxy_note,
+        ),
         remedies=remedies,
     )
 

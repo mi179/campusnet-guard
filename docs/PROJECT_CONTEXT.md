@@ -10,7 +10,7 @@
 - 当前支持的安装包：Windows x64、Debian/Ubuntu（架构无关 DEB）、macOS Apple Silicon、macOS Intel
 - OpenWrt / 爱快等软路由只支持在设备上用源码跑 CLI，没有 ipk 或其它路由安装包
 - Python 包版本同时维护在 `pyproject.toml` 与 `src/campusnet_guard/__init__.py`
-- 最近一次完整本地测试：104 项 `unittest` 通过
+- 最近一次完整本地测试：113 项 `unittest` 通过
 
 ## 已发布安装包
 
@@ -94,6 +94,8 @@ Windows 上这一步走 `GetAdaptersAddresses`、`GetIpForwardTable2` 和 `GetBe
 虚拟网卡看 IfType（隧道、PPP、专用虚拟）以及名称、描述里的关键字：Wintun、TAP、sing-tun、Meta、VMware、VirtualBox、Hyper-V、WSL，还有常见游戏加速器。其余以太网和 WLAN，只要有可用 IPv4 和网关，就算物理网卡；静态地址也算，不要求 DHCP 标志。会因此排除、并且不会拿来当登录源地址的包括：mihomo 默认设备名 `Meta`、Clash、sing-box、`tun` / `utun`、WireGuard，以及 VMware `vmnet`、Hyper-V `vEthernet`、VirtualBox。空闲的虚拟网卡会写进诊断，但不会被说成失败原因。门户如果写成数字 IPv4，就不会被 fake-ip（`198.18.0.0/15`）换掉。
 
 TUN 占着更具体的默认路由时，仍然从物理网卡的源地址发起连接。若路由落在 sing-box 风格的 TUN 上，而且这个连接还是失败，诊断会写明是 `strict_route`，并同时给出两套可复制配置：sing-box 的 `route_exclude_address` 加 `ip_cidr` → `direct`，以及 mihomo 的 `tun.route-exclude-address` 加 `IP-CIDR,DIRECT,no-resolve`。mihomo 的 `Meta` 不会被说成 strict_route。程序不执行这些配置，也不改路由、DNS 或系统代理。
+
+给人看的诊断先是一行结论，后面最多三条大白话，不写 wlanuserip、路由、源地址。原来的网卡、地址和可复制配置整段留在「技术细节」下面。登录是否成功、选哪块网卡，都不因这段文案改变。
 
 单元测试用录下来的 `route print`、`ipconfig /all`、`ip route` 和 `netstat -rn` 夹具覆盖 Windows、Linux 和 macOS，另有 cp936 字节的中文 `ipconfig` / `route print`。CI 能证明解析、选路和结构体偏移。它不能代替一台开着 TUN 的 Windows 校园网机器，也不能证明 Per-Monitor DPI 在真机上不再发糊。
 
