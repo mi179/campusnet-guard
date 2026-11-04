@@ -1,12 +1,18 @@
-name: CampusNet Guard Release
+# 正式发布：推送 v* 标签时构建全部安装包并上传到该标签的 GitHub Release。
+# 稳定标签（v0.1.6 这种不含连字符的名字）会成为 GitHub Latest。
+# 预发布标签（名字里含连字符，例如 v0.0.0-ci.1）会上传为 prerelease，不抢 Latest。
+# workflow_dispatch 只构建并上传 artifact，不创建 Release。
+name: Release
 
 on:
   push:
     tags:
-      - 'v*'
+      - "v*"
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+  actions: write
 
 jobs:
   build-windows:
@@ -14,58 +20,54 @@ jobs:
     env:
       PYTHONUTF8: "1"
       PYTHONIOENCODING: "utf-8"
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
-
+          python-version: "3.10"
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -e .
           pip install pyinstaller
-
       - name: Build EXE
         run: python build.py
-
-      - name: Package zip
+      - name: Package and smoke-test
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path dist\windows-package | Out-Null
-          Copy-Item docs\START_HERE_WINDOWS.txt dist\windows-package\0-先看我-使用说明.txt
-          Copy-Item dist\campusnet-guard-gui.exe dist\windows-package\1-点我启动-校园网守护.exe
-          Copy-Item docs\QUICK_START_WINDOWS.md dist\windows-package\2-快速使用指南.md
-          Copy-Item dist\campusnet-guard-cli.exe dist\windows-package\9-排障工具-不懂不用点.exe
-          Copy-Item docs\DISCLAIMER.md dist\windows-package\9-免责声明.md
-          Compress-Archive -Path dist\windows-package\* -DestinationPath dist\campusnet-guard-windows.zip
-
-      - name: Upload Windows artifact
-        uses: actions/upload-artifact@v4
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package.ps1
+      - uses: actions/upload-artifact@v4
         with:
-          name: windows-release
-          path: dist/campusnet-guard-windows.zip
+          name: windows
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            dist/campusnet-guard-windows.zip
+            dist/campusnet-guard-windows.zip.sha256.txt
 
   build-linux:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
+      - uses: actions/checkout@v4
       - name: Build Debian package
         run: bash scripts/linux/build_deb.sh
-
-      - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v4
+      - name: Verify and install Debian package
+        run: |
+          set -euo pipefail
+          test -f dist/campusnet-guard_all.deb
+          version=$(dpkg-deb -f dist/campusnet-guard_all.deb Version)
+          test -f "dist/campusnet-guard_${version}_all.deb"
+          (cd dist && sha256sum -c campusnet-guard_all.deb.sha256)
+          (cd dist && sha256sum -c "campusnet-guard_${version}_all.deb.sha256")
+          dpkg-deb --info dist/campusnet-guard_all.deb
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ./dist/campusnet-guard_all.deb
+          campusnet --help
+          campusnet --version
+      - uses: actions/upload-artifact@v4
         with:
-          name: linux-release
+          name: linux
+          if-no-files-found: error
+          retention-days: 14
           path: |
             dist/*.deb
             dist/*.sha256
@@ -80,16 +82,13 @@ jobs:
           - runner: macos-15-intel
             architecture: intel
     runs-on: ${{ matrix.runner }}
-
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-
+          python-version: "3.12"
       - name: Install dependencies
         run: |
           brew install cairo
@@ -97,14 +96,22 @@ jobs:
           pip install -e .
           pip install pyinstaller cairosvg
           python -c "import tkinter; print(tkinter.TkVersion)"
-
       - name: Build macOS app
         run: bash scripts/macos/build_app.sh
-
-      - name: Upload macOS artifacts
-        uses: actions/upload-artifact@v4
+      - name: Verify macOS package
+        run: |
+          set -euo pipefail
+          arch="${{ matrix.architecture }}"
+          file "dist/CampusNet Guard.app/Contents/MacOS/CampusNet Guard"
+          codesign --verify --deep --strict "dist/CampusNet Guard.app"
+          hdiutil verify "dist/campusnet-guard-macos-${arch}.dmg"
+          (cd dist && shasum -a 256 -c "campusnet-guard-macos-${arch}.dmg.sha256")
+          (cd dist && shasum -a 256 -c "campusnet-guard-macos-${arch}.zip.sha256")
+      - uses: actions/upload-artifact@v4
         with:
-          name: macos-${{ matrix.architecture }}-release
+          name: macos-${{ matrix.architecture }}
+          if-no-files-found: error
+          retention-days: 14
           path: |
             dist/campusnet-guard-macos-${{ matrix.architecture }}.dmg
             dist/campusnet-guard-macos-${{ matrix.architecture }}.dmg.sha256
@@ -112,25 +119,78 @@ jobs:
             dist/campusnet-guard-macos-${{ matrix.architecture }}.zip.sha256
 
   publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [build-windows, build-linux, build-macos]
     runs-on: ubuntu-latest
-
+    permissions:
+      contents: write
+      actions: write
     steps:
-      - name: Download release artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
-
-      - name: Create Release
+      - name: Check release files
+        run: |
+          set -euo pipefail
+          required=(
+            dist/campusnet-guard-windows.zip
+            dist/campusnet-guard-windows.zip.sha256.txt
+            dist/campusnet-guard_all.deb
+            dist/campusnet-guard_all.deb.sha256
+            dist/campusnet-guard-macos-apple-silicon.dmg
+            dist/campusnet-guard-macos-apple-silicon.dmg.sha256
+            dist/campusnet-guard-macos-apple-silicon.zip
+            dist/campusnet-guard-macos-apple-silicon.zip.sha256
+            dist/campusnet-guard-macos-intel.dmg
+            dist/campusnet-guard-macos-intel.dmg.sha256
+            dist/campusnet-guard-macos-intel.zip
+            dist/campusnet-guard-macos-intel.zip.sha256
+          )
+          for path in "${required[@]}"; do
+            test -f "$path"
+          done
+          version=$(dpkg-deb -f dist/campusnet-guard_all.deb Version)
+          test -f "dist/campusnet-guard_${version}_all.deb"
+          test -f "dist/campusnet-guard_${version}_all.deb.sha256"
+          (cd dist && sha256sum -c campusnet-guard-windows.zip.sha256.txt)
+          (cd dist && sha256sum -c campusnet-guard_all.deb.sha256)
+          (cd dist && sha256sum -c campusnet-guard-macos-apple-silicon.dmg.sha256)
+          (cd dist && sha256sum -c campusnet-guard-macos-intel.dmg.sha256)
+          find dist -maxdepth 1 -type f -printf '%f\n' | sort
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: ${{ contains(github.ref_name, '-') && 'false' || 'true' }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          body: |
+            CampusNet Guard ${{ github.ref_name }}
+
+            安装包只从版本标签发布。下载页以 GitHub Releases 的 Latest 为准。
+
+            - Windows：`campusnet-guard-windows.zip`（解压后双击图形界面程序）
+            - Debian / Ubuntu：`campusnet-guard_all.deb`
+            - macOS Apple Silicon：`campusnet-guard-macos-apple-silicon.dmg`
+            - macOS Intel：`campusnet-guard-macos-intel.dmg`
+
+            OpenWrt 不提供安装包，在设备上用源码运行 CLI。
           files: |
             dist/campusnet-guard-windows.zip
-            dist/*.deb
-            dist/*.dmg
-            dist/campusnet-guard-macos-*.zip
-            dist/*.sha256
-          generate_release_notes: true
+            dist/campusnet-guard-windows.zip.sha256.txt
+            dist/campusnet-guard_all.deb
+            dist/campusnet-guard_all.deb.sha256
+            dist/campusnet-guard_*_all.deb
+            dist/campusnet-guard_*_all.deb.sha256
+            dist/campusnet-guard-macos-apple-silicon.dmg
+            dist/campusnet-guard-macos-apple-silicon.dmg.sha256
+            dist/campusnet-guard-macos-apple-silicon.zip
+            dist/campusnet-guard-macos-apple-silicon.zip.sha256
+            dist/campusnet-guard-macos-intel.dmg
+            dist/campusnet-guard-macos-intel.dmg.sha256
+            dist/campusnet-guard-macos-intel.zip
+            dist/campusnet-guard-macos-intel.zip.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

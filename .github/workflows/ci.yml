@@ -1,8 +1,6 @@
-# 本仓库此前只有打包流水线（release.yml 打 tag 出包、latest-windows.yml 推 main 出 Windows 包），
-# tests/ 下的 9 个测试模块从不在 CI 里运行。这份补上测试。
-#
-# 没有加 ruff 作业：pyproject 里没有 ruff 配置，贸然加会因既有代码风格直接变红，
-# 那是噪声不是信号。要加 lint 先定规则。
+# 推送和 pull request 上跑测试，并构建 Windows、Debian/Ubuntu、macOS 安装包。
+# 产物只进 Actions artifacts，不创建 Release、不移动标签。
+# 正式发布见 release.yml，只在 v* 标签上上传到 GitHub Release。
 name: CI
 
 on:
@@ -11,8 +9,16 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  tests:
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,3 +29,106 @@ jobs:
         run: pip install -e .
       - name: Unit tests
         run: python -m unittest discover -s tests -v
+
+  build-windows:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          pip install pyinstaller
+      - name: Build EXE
+        run: python build.py
+      - name: Package and smoke-test
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            dist/campusnet-guard-windows.zip
+            dist/campusnet-guard-windows.zip.sha256.txt
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Debian package
+        run: bash scripts/linux/build_deb.sh
+      - name: Verify and install Debian package
+        run: |
+          set -euo pipefail
+          test -f dist/campusnet-guard_all.deb
+          version=$(dpkg-deb -f dist/campusnet-guard_all.deb Version)
+          test -f "dist/campusnet-guard_${version}_all.deb"
+          (cd dist && sha256sum -c campusnet-guard_all.deb.sha256)
+          (cd dist && sha256sum -c "campusnet-guard_${version}_all.deb.sha256")
+          dpkg-deb --info dist/campusnet-guard_all.deb
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ./dist/campusnet-guard_all.deb
+          campusnet --help
+          campusnet --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            dist/*.deb
+            dist/*.sha256
+
+  build-macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            architecture: apple-silicon
+          - runner: macos-15-intel
+            architecture: intel
+    runs-on: ${{ matrix.runner }}
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          brew install cairo
+          python -m pip install --upgrade pip
+          pip install -e .
+          pip install pyinstaller cairosvg
+          python -c "import tkinter; print(tkinter.TkVersion)"
+      - name: Build macOS app
+        run: bash scripts/macos/build_app.sh
+      - name: Verify macOS package
+        run: |
+          set -euo pipefail
+          arch="${{ matrix.architecture }}"
+          file "dist/CampusNet Guard.app/Contents/MacOS/CampusNet Guard"
+          codesign --verify --deep --strict "dist/CampusNet Guard.app"
+          hdiutil verify "dist/campusnet-guard-macos-${arch}.dmg"
+          (cd dist && shasum -a 256 -c "campusnet-guard-macos-${arch}.dmg.sha256")
+          (cd dist && shasum -a 256 -c "campusnet-guard-macos-${arch}.zip.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.architecture }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            dist/campusnet-guard-macos-${{ matrix.architecture }}.dmg
+            dist/campusnet-guard-macos-${{ matrix.architecture }}.dmg.sha256
+            dist/campusnet-guard-macos-${{ matrix.architecture }}.zip
+            dist/campusnet-guard-macos-${{ matrix.architecture }}.zip.sha256

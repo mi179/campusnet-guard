@@ -8,7 +8,14 @@ import getpass
 from typing import NoReturn
 
 from cyber_lobster import __version__
-from cyber_lobster.logger import info, warn, error, success, notify_win32
+from cyber_lobster.logger import (
+    configure_stdio,
+    info,
+    warn,
+    error,
+    success,
+    notify_win32,
+)
 from cyber_lobster.config import (
     load as load_config,
     save as save_config,
@@ -745,6 +752,7 @@ COMMANDS = {
 
 
 def main(argv: list[str] | None = None) -> NoReturn:
+    configure_stdio()
     argv = sys.argv[1:] if argv is None else argv
     if not argv:
         from cyber_lobster.menu import main as menu_main

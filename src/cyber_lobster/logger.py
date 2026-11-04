@@ -11,6 +11,22 @@ def _ts() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
+def configure_stdio() -> None:
+    """Keep Chinese help and logs from crashing on a legacy Windows code page.
+
+    Redirected output on a US-locale Windows runner uses cp1252. Changing the
+    encoding would garble a GBK console, so only the error handler is relaxed.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(errors="backslashreplace")
+        except (AttributeError, OSError, ValueError):
+            continue
+
+
 def info(msg: str) -> None:
     print(f"[{_ts()}] [INFO] {msg}")
 

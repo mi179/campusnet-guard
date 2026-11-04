@@ -7,7 +7,7 @@ CampusNet Guard（校园网守护）为 Debian/Ubuntu 提供带图形界面的 D
 ## 适用场景
 
 - NAS（群晖/威联通等）：7x24 在线
-- 软路由（OpenWrt/爱快等）：网关级守护
+- 软路由（OpenWrt/爱快等）：在设备上用源码运行 CLI。仓库不构建 OpenWrt/ipk 包，DEB 依赖 APT 和 `python3-tk`，不能装进 OpenWrt
 - 小主机（树莓派/工控机/迷你主机）：长期在线
 - 实验室/办公室 Linux 工位：保持校园网在线
 - 服务器/开发机：保持网络连通

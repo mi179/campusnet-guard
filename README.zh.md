@@ -60,9 +60,11 @@ CampusNet Guard（校园网守护）是适配 Ruijie ePortal 的校园网自动�
 - [中国移动云盘](https://yun.139.com/shareweb/#/w/i/2w2KCnNR2MPzl)（提取码：`igtu`）
 - [天翼云盘](https://cloud.189.cn/web/share?code=zeUzei2eIZz2)（访问码：`7bn1`）
 
-### GitHub Releases（可信源和版本源）
+### GitHub Releases（唯一的正式下载入口）
 
-👉 [GitHub Releases 下载页](https://github.com/mi179/campusnet-guard/releases/latest)
+👉 [最新 GitHub Release](https://github.com/mi179/campusnet-guard/releases/latest)
+
+安装包只在推送 `v*` 版本标签时发布。上面这个页面就是该下的版本，包含 Windows x64、Debian/Ubuntu、macOS Apple Silicon 和 macOS Intel。OpenWrt 和其它软路由没有单独的安装包，在设备上用源码运行 CLI。
 
 更多下载说明见 [docs/MIRROR_DOWNLOADS.md](docs/MIRROR_DOWNLOADS.md) 或[官网](https://campusnet.journeymind.blog)。
 
@@ -357,6 +359,13 @@ campusnet doctor
 - **Windows 与 macOS 不需要安装 Python** — 发布包已包含 Python 运行时
 - **不需要安装 PyInstaller** — 这是开发工具，普通用户不需要
 - **Linux 用户**：推荐安装 DEB，也支持源码安装
+- **OpenWrt / 爱快**：不构建路由安装包，在设备上用源码运行 CLI
+
+---
+
+## 前身仓库
+
+某高校校园网的登录脚本是本项目的前身，现已归档。后续开发和发布都在本仓库进行。
 
 ---
 

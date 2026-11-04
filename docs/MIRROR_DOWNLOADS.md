@@ -25,7 +25,7 @@ campusnet-guard-windows.zip
 
 ## 可信源
 
-GitHub Releases 仍然是版本源和可信源：
+GitHub Releases 是唯一的版本源和可信源。正式安装包只在推送 `v*` 版本标签时上传，下载页固定为最新的版本发布：
 
 https://github.com/mi179/campusnet-guard/releases/latest
 

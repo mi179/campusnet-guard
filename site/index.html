@@ -22,26 +22,43 @@
 
         <section class="download">
             <h2>⬇️ 下载</h2>
+            <p>正式安装包只有一个入口：<a href="https://github.com/mi179/campusnet-guard/releases/latest">GitHub Releases 最新版本</a>。新版本只在推送 <code>v*</code> 标签时发布。</p>
             <div class="download-grid">
                 <div class="download-card">
-                    <h3>Windows 用户</h3>
-                    <p>下载 zip，解压后双击“1-点我启动-校园网守护.exe”即可使用。不需要安装 Python。</p>
-                    <a href="https://wwbha.lanzoue.com/b01d716nwf" class="btn btn-primary">
-                        国内快速下载
+                    <h3>Windows</h3>
+                    <p>下载 zip，解压后双击“1-点我启动-校园网守护.exe”。不需要安装 Python。</p>
+                    <a href="https://github.com/mi179/campusnet-guard/releases/latest/download/campusnet-guard-windows.zip" class="btn btn-primary">
+                        下载 Windows 安装包
                     </a>
-                    <p class="note">蓝奏云免登录，密码: 39vp</p>
-                    <p class="note">可信源: <a href="https://github.com/mi179/campusnet-guard/releases/latest">GitHub Releases</a></p>
+                    <p class="note">国内镜像见下方。来源仍以 GitHub Releases 为准。</p>
                 </div>
                 <div class="download-card">
-                    <h3>Linux 用户</h3>
-                    <p>通过源码安装，使用 CLI 命令行。</p>
-                    <a href="https://github.com/mi179/campusnet-guard" class="btn btn-secondary">
-                        查看 GitHub 仓库
+                    <h3>Linux（Debian / Ubuntu）</h3>
+                    <p>下载 DEB 后用 APT 安装，或使用仓库里的一键安装脚本。</p>
+                    <a href="https://github.com/mi179/campusnet-guard/releases/latest/download/campusnet-guard_all.deb" class="btn btn-primary">
+                        下载 DEB
+                    </a>
+                    <p class="note">OpenWrt 没有安装包，请在设备上用源码运行 CLI。</p>
+                </div>
+                <div class="download-card">
+                    <h3>macOS Apple Silicon</h3>
+                    <p>M 系列芯片。打开 DMG，把 CampusNet Guard 拖进应用程序。</p>
+                    <a href="https://github.com/mi179/campusnet-guard/releases/latest/download/campusnet-guard-macos-apple-silicon.dmg" class="btn btn-primary">
+                        下载 Apple Silicon DMG
+                    </a>
+                </div>
+                <div class="download-card">
+                    <h3>macOS Intel</h3>
+                    <p>Intel Mac。打开 DMG，把 CampusNet Guard 拖进应用程序。</p>
+                    <a href="https://github.com/mi179/campusnet-guard/releases/latest/download/campusnet-guard-macos-intel.dmg" class="btn btn-primary">
+                        下载 Intel DMG
                     </a>
                 </div>
             </div>
             <p class="mirror-note">
-                其它国内下载：
+                国内 Windows 镜像（文件名仍是 <code>campusnet-guard-windows.zip</code>，以 GitHub Releases 核对）：
+                <a href="https://wwbha.lanzoue.com/b01d716nwf">蓝奏云</a>（密码: 39vp）
+                ·
                 <a href="https://yun.139.com/shareweb/#/w/i/2w2KCnNR2MPzl">中国移动云盘</a>（提取码: igtu）
                 ·
                 <a href="https://cloud.189.cn/web/share?code=zeUzei2eIZz2">天翼云盘</a>（访问码: 7bn1）
@@ -71,13 +88,9 @@
             </ol>
             <p class="note">首次运行可能触发 Windows SmartScreen，点击"更多信息" → "仍要运行"即可。</p>
 
-            <h3>Linux</h3>
-            <pre><code>git clone https://github.com/mi179/campusnet-guard.git
-cd campusnet-guard
-bash scripts/linux/install.sh
-source .venv/bin/activate
-campusnet setup
-campusnet start</code></pre>
+            <h3>Linux（Debian / Ubuntu）</h3>
+            <pre><code>curl -fsSL https://raw.githubusercontent.com/mi179/campusnet-guard/main/scripts/linux/install_deb.sh | bash</code></pre>
+            <p class="note">安装包来自 <a href="https://github.com/mi179/campusnet-guard/releases/latest">最新 Release</a>。源码安装见仓库 README。</p>
         </section>
 
         <section class="faq">
@@ -96,7 +109,7 @@ campusnet start</code></pre>
             <p>这取决于学校网络策略，本工具无法改变。</p>
 
             <h3>支持 macOS 吗？</h3>
-            <p>暂未验证，不作为当前支持平台。</p>
+            <p>支持。Apple Silicon 和 Intel 的 DMG 都在 <a href="https://github.com/mi179/campusnet-guard/releases/latest">最新 Release</a>。当前构建没有 Apple 公证，首次打开时按住 Control 点应用并选择“打开”。</p>
         </section>
 
         <section class="disclaimer">

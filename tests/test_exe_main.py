@@ -1,6 +1,7 @@
 """Interactive EXE entry point behavior tests."""
 
 import importlib
+import io
 import sys
 from types import SimpleNamespace
 from unittest import TestCase
@@ -34,3 +35,16 @@ class TestExeEntryPoint(TestCase):
         self.assertEqual(code, 23)
         menu.assert_called_once_with()
         watch.assert_not_called()
+
+
+class TestStdioEncoding(TestCase):
+    def test_configure_stdio_does_not_crash_on_legacy_code_page(self):
+        from cyber_lobster.logger import configure_stdio
+
+        buffer = io.BytesIO()
+        text = io.TextIOWrapper(buffer, encoding="cp1252", errors="strict")
+        with patch.object(sys, "stdout", text), patch.object(sys, "stderr", text):
+            configure_stdio()
+            text.write("校园网")
+            text.flush()
+        self.assertIn(b"\\u", buffer.getvalue())

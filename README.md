@@ -58,9 +58,11 @@ Maintainers and future development should first read the [project context](docs/
 - [China Mobile Cloud Drive](https://yun.139.com/shareweb/#/w/i/2w2KCnNR2MPzl) (code: `igtu`)
 - [China Telecom Cloud Drive](https://cloud.189.cn/web/share?code=zeUzei2eIZz2) (code: `7bn1`)
 
-### GitHub Releases (trusted source and version source)
+### GitHub Releases (the only canonical download)
 
-👉 [GitHub Releases download page](https://github.com/mi179/campusnet-guard/releases/latest)
+👉 [Latest GitHub Release](https://github.com/mi179/campusnet-guard/releases/latest)
+
+Packages are published only when a `v*` version tag is pushed. That page is the version to download: Windows x64, Debian/Ubuntu, macOS Apple Silicon, and macOS Intel. OpenWrt and other software routers do not get a separate package; run the CLI from source on the device.
 
 More download notes: [docs/MIRROR_DOWNLOADS.md](docs/MIRROR_DOWNLOADS.md) or the [official site](https://campusnet.journeymind.blog).
 
@@ -355,6 +357,13 @@ Details: [docs/DISCLAIMER.md](docs/DISCLAIMER.md).
 - **Windows and macOS need no Python installation** — the release packages bundle the Python runtime
 - **No PyInstaller installation needed** — that is a development tool, not required by users
 - **Linux users**: the DEB is recommended; source installation is also supported
+- **OpenWrt / iKuai**: no router package is built. Install from source and use the CLI
+
+---
+
+## Predecessor
+
+A login script for one university's campus network is the predecessor of this project and is now archived. Development and releases continue here.
 
 ---
 

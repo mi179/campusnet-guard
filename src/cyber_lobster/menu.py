@@ -8,7 +8,7 @@ import getpass
 from datetime import datetime
 
 from cyber_lobster import __version__
-from cyber_lobster.logger import info, warn, error, success, notify_win32
+from cyber_lobster.logger import configure_stdio, info, warn, error, success, notify_win32
 from cyber_lobster.config import (
     load as load_config,
     save as save_config,
@@ -461,12 +461,14 @@ def show_menu(cfg: GlobalConfig) -> int:
 
 
 def main() -> int:
+    configure_stdio()
     cfg = load_config()
     return show_menu(cfg)
 
 
 def entry_point() -> int:
     """统一入口：有参数走 CLI，无参数走自动流。"""
+    configure_stdio()
     if len(sys.argv) > 1:
         from cyber_lobster.cli import main as cli_main
         return cli_main()

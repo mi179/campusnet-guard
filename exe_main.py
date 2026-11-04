@@ -10,6 +10,8 @@ from cyber_lobster.menu import (
 )
 
 def entry_point() -> int:
+    from cyber_lobster.logger import configure_stdio
+    configure_stdio()
     if len(sys.argv) > 1:
         from cyber_lobster.cli import main as cli_main
         return cli_main()
