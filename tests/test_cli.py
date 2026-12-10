@@ -160,7 +160,7 @@ class TestCliMain(TestCase):
                         code = cli.cmd_doctor(SimpleNamespace())
 
         self.assertEqual(code, 0)
-        collect.assert_called_once_with()
+        collect.assert_called_once_with(portal_host="portal")
         format_lines.assert_called_once_with(report)
 
     def test_help_command_prints_builtin_guide(self):

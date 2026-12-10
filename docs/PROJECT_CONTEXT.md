@@ -10,7 +10,7 @@
 - 当前支持的安装包：Windows x64、Debian/Ubuntu（架构无关 DEB）、macOS Apple Silicon、macOS Intel
 - OpenWrt / 爱快等软路由只支持在设备上用源码跑 CLI，没有 ipk 或其它路由安装包
 - Python 包版本同时维护在 `pyproject.toml` 与 `src/cyber_lobster/__init__.py`
-- 最近一次完整本地测试：49 项 `unittest` 通过
+- 最近一次完整本地测试：97 项 `unittest` 通过
 
 ## 已发布安装包
 
@@ -76,18 +76,23 @@ macOS 自动构建包目前是临时签名，没有 Apple Developer ID 签名与
 
 ### 已完成
 
-- ePortal 登录使用 `requests.Session`，并设置 `trust_env = False`。
-- 登录请求不会继承普通 HTTP/HTTPS 环境代理。
-- `doctor` 会检测代理环境变量和常见 `tun`、`utun`、Wintun、Clash、sing-box、Xray 等虚拟接口。
-- 诊断只读，不会自动关闭代理、VPN、TUN，也不会修改用户路由或 DNS。
+- `src/cyber_lobster/network.py` 联网探针显式使用 `ProxyHandler({})` 与 `_NoRedirect` 禁用环境代理和系统代理，并拒绝将门户 200 HTML 误判为“外网已连通”（探针代理误判已修）。
+- ePortal 登录与注销使用 `requests.Session`，设置 `trust_env = False`，且传输层只重试未建连阶段（绝不重放已发出的凭据请求）。
+- `src/cyber_lobster/portal_binding.py` 已实现认证目标路由与出口接口只读查询：
+  - 动态查询认证服务器 `host` 当前路由，识别 `utun`、`tun`、Wintun 等虚拟接口及 `198.18.0.0/15` Fake-IP 域名解析劫持，并在路由表中挑选可用物理网卡出口；Windows 通过 `Get-NetAdapter -Physical` 与 `Virtual`/`Status` 元数据校验物理网卡资格；
+  - 认证请求与 `detect_query_string` 通过自定义 `PortalDirectHTTPAdapter` 按单次建连实际解析到的候选目标地址及地址族查询路由，并在建连前对 socket 绑定物理网卡：macOS `IP_BOUND_IF` / `IPV6_BOUND_IF`、Linux `SO_BINDTODEVICE`、Windows `IP_UNICAST_IF`（网络字节序）/ `IPV6_UNICAST_IF`（主机字节序）；
+  - `doctor` 与 GUI 的只读检查仅对未连接 socket 做本地绑定选项干跑（区分“本地选项测试通过”与“实际建连回退”）；实际绑定失败（如旧版 Linux 内核或受限容器/沙箱拒绝 `SO_BINDTODEVICE`、Fake-IP 劫持、或绑定物理口后 `connect` 不可达）时按候选地址自动回退系统默认路由，并在 `campusnet doctor`、GUI 网络检测与认证/探测失败提示中输出按当前 `host` 动态生成的 `DIRECT` 规则建议。
+- `doctor` 会检测代理环境变量、常见 `tun`、`utun`、Wintun、Clash、sing-box、Xray 等虚拟接口以及认证目标路由与物理网卡绑定选项状态。
+- 全流程只读，绝不自动关闭代理、VPN、TUN，也绝不修改系统路由、DNS 或代理。
+- macOS、Linux、Windows 三平台路由识别、`setsockopt` 参数构造与绑定失败回退均已通过可注入替身的单元测试覆盖（无需真实网卡或改路由）。
 
 ### 已知限制
 
-- `trust_env = False` 只能绕过普通代理配置，不能保证绕过路由层 TUN。
-- 当前认证 socket 没有绑定校园网物理接口。
-- macOS Shadowrocket 开启 TUN 时，认证服务器流量可能进入 `utun`。
-- Windows Wintun、Linux `tun0` 等环境存在同类问题。
-- `src/cyber_lobster/network.py` 的联网探针使用 `urllib` 默认 opener，尚未明确禁用系统代理；代理可用时可能把“校园网未认证”误判为“外网已连通”。
+- `trust_env = False` 只能绕过普通代理配置；应用级 socket 绑定物理网卡属于尽力直连，仍不能完全替代代理客户端中的排除路由 / `DIRECT` 规则。
+- 旧版 Linux 内核（< 5.7）或受限容器/沙箱环境可能拒绝普通用户调用 `SO_BINDTODEVICE`（`PermissionError`），程序捕获后会自动回退默认路由并提示添加 `DIRECT` 规则。
+- 暂不支持带作用域（`%zone`）的链路本地 IPv6 认证服务器地址。
+- 当认证服务器配置为域名且被代理客户端劫持为 `198.18.0.0/15` Fake-IP 时，单靠绑定物理网卡无法获知真实认证服务器 IP，程序会跳过物理绑定并提示为该域名配置 `DOMAIN,<域名>,DIRECT`。
+- 尚未在真实 macOS Shadowrocket TUN 与 Windows Wintun 现场校园网环境中完成端到端真机回归验证。
 
 ### 当前用户侧建议
 
@@ -107,18 +112,12 @@ route -n get <认证服务器IP> | grep interface
 
 `utun*` 通常表示被 TUN 接管；物理 Wi-Fi/以太网接口表示直连。接口名不能在程序中固定假设为 `en0`。
 
-### 推荐的下一步实现
+### 下一步验证建议
 
-建议新增“校园网强制直连”能力，但保持默认安全和不修改全局设置：
+“校园网强制直连”（路由诊断 + 三平台物理网卡 socket 绑定 + 失败回退与 `DIRECT` 提示 + 三平台可注入单测）与“联网探针禁代理”均已实现落地，保持默认安全且不修改任何系统全局设置：
 
-1. 根据认证服务器动态查询当前路由和出口接口。
-2. 识别物理接口与 TUN/VPN 接口，GUI/doctor 显示明确结论。
-3. 先修复联网探针，使其明确不使用代理。
-4. 认证请求按平台选择物理出口：macOS `IP_BOUND_IF`、Linux `SO_BINDTODEVICE`、Windows `IP_UNICAST_IF`。
-5. 绑定失败时回退并提示用户添加 `DIRECT` 规则，不静默修改路由。
-6. 为三平台分别增加可注入、无需真实改路由的单元测试。
-
-应用级绑定不能替代代理客户端的排除路由；代理软件中的 `DIRECT` 规则仍应作为首选方案。
+1. 在真实 macOS Shadowrocket / Clash TUN 与 Windows Wintun 校园网现场核验绑定直连与回退提示体验。
+2. 代理软件中的 `DIRECT` 规则仍应作为首选方案向用户提示，应用级 socket 绑定作为自动兜底。
 
 ## 安全与产品原则
 
@@ -131,9 +130,7 @@ route -n get <认证服务器IP> | grep interface
 
 ## 后续工作优先级
 
-1. 修复联网探针代理误判。
-2. 完善认证服务器路由诊断与物理接口绑定。
-3. 找真实 macOS Shadowrocket TUN 环境做验证。
-4. 配置 Apple Developer ID 签名和公证。
-5. 增加 Windows、Linux、macOS GUI smoke test 与发布截图。
-6. 再考虑自动更新、CLI `--json` 和 GUI 首次使用向导。
+1. 找真实 macOS Shadowrocket TUN 与 Windows Wintun 环境做现场验证。
+2. 配置 Apple Developer ID 签名和公证。
+3. 增加 Windows、Linux、macOS GUI smoke test 与发布截图。
+4. 再考虑自动更新、CLI `--json` 和 GUI 首次使用向导。

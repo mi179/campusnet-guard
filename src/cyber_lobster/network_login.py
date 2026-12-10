@@ -19,10 +19,15 @@ from typing import Optional
 from urllib.parse import parse_qs, quote, unquote
 
 import requests
-from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from cyber_lobster.constants import DEFAULT_HOST, DEFAULT_SERVICE
+from cyber_lobster.portal_binding import (
+    PortalBindRuntimeState,
+    PortalDirectHTTPAdapter,
+    extract_portal_hostname,
+    format_portal_url_host,
+)
 
 logger = logging.getLogger("cyber-lobster.login")
 
@@ -133,16 +138,13 @@ def fetch_public_key(
          "publicKeyModulus": "<256-hex-char>"}
     失败时返回空 dict。
     """
-    url = f"http://{host}/eportal/InterFace.do?method=pageInfo"
+    url_host = format_portal_url_host(host)
+    url = f"http://{url_host}/eportal/InterFace.do?method=pageInfo"
     data = {"queryString": query_string}
 
     own_session = False
     if session is None:
-        session = requests.Session()
-        # Campus portal authentication should talk to the portal directly.
-        # System/HTTP proxy environment variables can route the request away
-        # from the campus network and make authentication fail mysteriously.
-        session.trust_env = False
+        session = create_session(retries=1, host=host)
         own_session = True
 
     try:
@@ -156,6 +158,9 @@ def fetch_public_key(
                 return {"publicKeyExponent": exp, "publicKeyModulus": mod}
     except Exception as exc:
         logger.warning("获取公钥失败: %s", exc)
+    finally:
+        if own_session:
+            session.close()
 
     return {}
 
@@ -249,7 +254,10 @@ def ensure_encrypted_password(
         logger.info("密码已是加密 hash，跳过 RSA")
         return pwd
 
-    qs = query_string or creds.query_string or detect_query_string()
+    qs = query_string or creds.query_string or _call_detect_query_string(
+        host=host,
+        bind_state=_get_session_bind_state(session, host),
+    )
     if not qs:
         raise RuntimeError(NO_QUERY_STRING)
 
@@ -266,8 +274,12 @@ def ensure_encrypted_password(
 # ── Session 工厂 ──
 
 def create_session(retries: int = DEFAULT_MAX_RETRIES,
-                   backoff: float = 0.5) -> requests.Session:
-    """创建带连接级重试的 requests Session。"""
+                   backoff: float = 0.5,
+                   *,
+                   host: str = "",
+                   route_inspector=None,
+                   setsockopt_fn=None) -> requests.Session:
+    """创建带连接级重试与可选物理网卡绑定的 requests Session。"""
     session = requests.Session()
     # Do not inherit HTTP_PROXY/HTTPS_PROXY from the environment. Campus
     # authentication endpoints are normally only reachable on the local campus
@@ -285,7 +297,12 @@ def create_session(retries: int = DEFAULT_MAX_RETRIES,
         backoff_factor=backoff,
         allowed_methods=["POST"],
     )
-    adapter = HTTPAdapter(max_retries=retry_strategy)
+    adapter = PortalDirectHTTPAdapter(
+        host=host,
+        max_retries=retry_strategy,
+        route_inspector=route_inspector,
+        setsockopt_fn=setsockopt_fn,
+    )
     session.mount("http://", adapter)
     session.mount("https://", adapter)
 
@@ -303,7 +320,8 @@ def prepare_session(session: requests.Session,
                     host: str,
                     referer: str = "") -> None:
     """为本次请求补齐 Host 相关的动态 header。"""
-    session.headers["Origin"] = f"http://{host}"
+    url_host = format_portal_url_host(host)
+    session.headers["Origin"] = f"http://{url_host}"
     if referer:
         session.headers["Referer"] = referer
 
@@ -328,8 +346,17 @@ def inject_cookies(session: requests.Session,
     if username:
         jar["EPORTAL_COOKIE_USERNAME"] = username
 
+    hostname = extract_portal_hostname(host) or host
+    if ":" in hostname and not hostname.startswith("["):
+        cookie_domain = f"[{hostname}].local"
+    elif hostname.startswith("[") and hostname.endswith("]"):
+        cookie_domain = f"{hostname}.local"
+    elif "." not in hostname:
+        cookie_domain = f"{hostname}.local"
+    else:
+        cookie_domain = hostname
     for name, value in jar.items():
-        session.cookies.set(name, value, domain=host, path="/")
+        session.cookies.set(name, value, domain=cookie_domain, path="/")
 
 
 # ── 核心登录逻辑 ──
@@ -355,7 +382,8 @@ def _raw_login(session: requests.Session,
                encrypted_password: str,
                timeout: int) -> LoginResult:
     """无重试的底层登录调用。"""
-    url = f"http://{host}/eportal/InterFace.do?method=login"
+    url_host = format_portal_url_host(host)
+    url = f"http://{url_host}/eportal/InterFace.do?method=login"
     data = build_form_data(creds, encrypted_password)
 
     try:
@@ -418,6 +446,43 @@ def _judge_login_body(body: str, status_code: int = 200,
                        rejected=True)
 
 
+def _get_session_bind_state(
+    session: Optional[requests.Session],
+    host: str,
+) -> Optional[PortalBindRuntimeState]:
+    if session is None or not host:
+        return None
+    try:
+        adapter = session.get_adapter(f"http://{format_portal_url_host(host)}")
+    except Exception:
+        return None
+    if isinstance(adapter, PortalDirectHTTPAdapter):
+        return adapter.state
+    return None
+
+
+def _attach_binding_fallback_hint(
+    session: requests.Session,
+    host: str,
+    result: LoginResult,
+) -> LoginResult:
+    """当认证或探测阶段发生物理网卡绑定回退且请求失败时，在错误信息中附带原因与 DIRECT 规则提示。"""
+    if result.success or result.rejected or not host:
+        return result
+    try:
+        adapter = session.get_adapter(f"http://{format_portal_url_host(host)}")
+    except Exception:
+        return result
+    if not isinstance(adapter, PortalDirectHTTPAdapter):
+        return result
+    summary = adapter.fallback_summary()
+    hint = adapter.fallback_direct_rule_hint()
+    if summary and (not hint or hint not in result.error) and summary not in result.error:
+        suffix = f"（{summary}）"
+        result.error = f"{result.error}{suffix}" if result.error else suffix
+    return result
+
+
 def login(creds: PortalCredentials,
           host: str = DEFAULT_HOST,
           referer: str = "",
@@ -446,35 +511,51 @@ def login(creds: PortalCredentials,
     """
     own_session = False
     if session is None:
-        session = create_session(max_retries)
-        inject_cookies(session, host,
-                       username=creds.user_id)
+        session = create_session(max_retries, host=host)
         own_session = True
 
-    # ── queryString：现场抓到的优先（保存的可能已过期），都没有就什么都不提交 ──
-    detected = detect_query_string()
-    if detected:
-        creds = replace(creds, query_string=detected)
-        logger.info("✅ 使用现场检测到的 queryString")
-    elif not creds.query_string:
-        logger.warning(NO_QUERY_STRING)
-        return LoginResult(success=False, error=NO_QUERY_STRING)
-
-    if not referer:
-        referer = build_referer(host, creds)
-    prepare_session(session, host, referer)
-
-    # ── RSA 加密密码（若尚未加密）──
     try:
-        encrypted_pwd = ensure_encrypted_password(creds, host, session=session)
-    except RuntimeError as exc:
-        return LoginResult(success=False, error=str(exc))
+        if own_session:
+            inject_cookies(session, host,
+                           username=creds.user_id)
+        # ── queryString：现场抓到的优先（保存的可能已过期），都没有就什么都不提交 ──
+        detected = _call_detect_query_string(
+            host=host,
+            bind_state=_get_session_bind_state(session, host),
+        )
+        if detected:
+            creds = replace(creds, query_string=detected)
+            logger.info("✅ 使用现场检测到的 queryString")
+        elif not creds.query_string:
+            logger.warning(NO_QUERY_STRING)
+            return _attach_binding_fallback_hint(
+                session,
+                host,
+                LoginResult(success=False, error=NO_QUERY_STRING),
+            )
 
-    # 一次调用最多发一次登录请求：发出后结果不明也不重发。
-    # 连接建不起来的重试由 Session 的传输层完成；下一次尝试交给调用方决定。
-    result = _raw_login(session, host, creds, encrypted_pwd, timeout)
-    result.submitted = True
-    return result
+        if not referer:
+            referer = build_referer(host, creds)
+        prepare_session(session, host, referer)
+
+        # ── RSA 加密密码（若尚未加密）──
+        try:
+            encrypted_pwd = ensure_encrypted_password(creds, host, session=session)
+        except RuntimeError as exc:
+            return _attach_binding_fallback_hint(
+                session,
+                host,
+                LoginResult(success=False, error=str(exc)),
+            )
+
+        # 一次调用最多发一次登录请求：发出后结果不明也不重发。
+        # 连接建不起来的重试由 Session 的传输层完成；下一次尝试交给调用方决定。
+        result = _raw_login(session, host, creds, encrypted_pwd, timeout)
+        result.submitted = True
+        return _attach_binding_fallback_hint(session, host, result)
+    finally:
+        if own_session:
+            session.close()
 
 
 def login_with_session_retry(
@@ -487,15 +568,20 @@ def login_with_session_retry(
     """
     外层重试 —— 只在登录请求还没发出时（如拿不到公钥）重建 Session 再试。
     """
+    result = LoginResult(success=False, error="未执行")
     for attempt in range(1, max_session_attempts + 1):
         logger.info("🔄 会话级重试 %d/%d", attempt, max_session_attempts)
 
-        session = create_session(request_retries)
-        inject_cookies(session, host,
-                       username=creds.user_id)
+        session = create_session(request_retries, host=host)
+        try:
+            inject_cookies(session, host,
+                           username=creds.user_id)
 
-        result = login(creds, host=host, session=session,
-                       max_retries=request_retries, timeout=timeout)
+            result = login(creds, host=host, session=session,
+                           max_retries=request_retries, timeout=timeout)
+        finally:
+            session.close()
+
         if result.success or result.rejected or result.submitted:
             return result
 
@@ -509,9 +595,26 @@ def login_with_session_retry(
 
 # ── queryString 自动检测 ──
 
+def _call_detect_query_string(
+    host: str = "",
+    bind_state: Optional[PortalBindRuntimeState] = None,
+) -> str:
+    try:
+        return detect_query_string(host=host, bind_state=bind_state)
+    except TypeError:
+        try:
+            return detect_query_string(host=host)
+        except TypeError:
+            return detect_query_string()
+
+
 def detect_query_string(
     test_url: str = "http://www.baidu.com/",
     timeout: int = 5,
+    *,
+    host: str = "",
+    bind_state: Optional[PortalBindRuntimeState] = None,
+    adapter_kwargs: Optional[dict] = None,
 ) -> str:
     """访问一个外网地址，从重定向中捕获 queryString。
 
@@ -523,12 +626,23 @@ def detect_query_string(
         queryString 字符串（如 "wlanuserip=198.51.100.24&..."），
         未捕获到时返回空字符串。
     """
+    session = requests.Session()
     try:
-        session = requests.Session()
         session.trust_env = False
+        if host:
+            adapter = PortalDirectHTTPAdapter(
+                host=host,
+                max_retries=Retry(total=0, redirect=False),
+                state=bind_state,
+                **(adapter_kwargs or {}),
+            )
+            session.mount("http://", adapter)
+            session.mount("https://", adapter)
         resp = session.get(test_url, timeout=timeout, allow_redirects=False)
     except (requests.RequestException, ValueError):  # ValueError: 畸形跳转地址
         return ""
+    finally:
+        session.close()
 
     # 只认带 wlanuserip 的跳转，普通网站跳转的参数不算认证参数
     location = resp.headers.get("Location", "")
@@ -563,8 +677,9 @@ def _plain_query(query_string: str) -> str:
 
 def build_referer(host: str, creds: PortalCredentials) -> str:
     """用本次实际的 queryString 构造 Referer，不填任何示例值。"""
+    url_host = format_portal_url_host(host)
     query = quote(_plain_query(creds.query_string), safe="=&%:/.-_~+,")
-    return f"http://{host}/eportal/index.jsp" + (f"?{query}" if query else "")
+    return f"http://{url_host}/eportal/index.jsp" + (f"?{query}" if query else "")
 
 
 def _decode_response(raw: bytes) -> str:
@@ -598,24 +713,36 @@ def logout(host: str = DEFAULT_HOST, timeout: int = 5) -> LoginResult:
     只有 HTTP 200 且 JSON 里 result == "success" 才算注销成功。
     以前还会试另外两个别家认证系统的地址并把任意 200 当成功，回复格式无从核实，已移除。
     """
-    url = f"http://{host}/eportal/InterFace.do?method=logout"
+    url_host = format_portal_url_host(host)
+    url = f"http://{url_host}/eportal/InterFace.do?method=logout"
+    session = create_session(retries=1, host=host)
     try:
-        session = create_session(retries=1)
-        resp = session.post(url, data={}, timeout=timeout, allow_redirects=False)
-    except requests.RequestException as exc:
-        return LoginResult(success=False, error=f"注销请求失败: {type(exc).__name__}")
+        try:
+            resp = session.post(url, data={}, timeout=timeout, allow_redirects=False)
+        except requests.RequestException as exc:
+            return _attach_binding_fallback_hint(
+                session,
+                host,
+                LoginResult(success=False, error=f"注销请求失败: {type(exc).__name__}"),
+            )
 
-    body = _decode_response(resp.content)
-    data = parse_login_response(body)
-    if not isinstance(data, dict) or "result" not in data:
-        msg = (f"认证服务器返回 HTTP {resp.status_code}" if resp.status_code != 200
-               else "认证服务器返回的内容无法识别，不能确认已下线")
-    elif resp.status_code == 200 and data["result"] == "success":
-        return LoginResult(success=True, status_code=200, body=body)
-    else:
-        msg = (_clean_server_text(str(data.get("message") or ""), ())
-               or f"认证服务器没有确认下线（HTTP {resp.status_code}）")
-    return LoginResult(success=False, status_code=resp.status_code, body=body, error=msg)
+        body = _decode_response(resp.content)
+        data = parse_login_response(body)
+        if not isinstance(data, dict) or "result" not in data:
+            msg = (f"认证服务器返回 HTTP {resp.status_code}" if resp.status_code != 200
+                   else "认证服务器返回的内容无法识别，不能确认已下线")
+        elif resp.status_code == 200 and data["result"] == "success":
+            return LoginResult(success=True, status_code=200, body=body)
+        else:
+            msg = (_clean_server_text(str(data.get("message") or ""), ())
+                   or f"认证服务器没有确认下线（HTTP {resp.status_code}）")
+        return _attach_binding_fallback_hint(
+            session,
+            host,
+            LoginResult(success=False, status_code=resp.status_code, body=body, error=msg),
+        )
+    finally:
+        session.close()
 
 
 # ── 独立运行入口 ──

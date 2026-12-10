@@ -482,9 +482,12 @@ class CyberLobsterGUI(tk.Tk):
         return account
 
     def _check_network_async(self) -> None:
+        account = self.cfg.get_current_account()
+        portal_host = account.host if account else DEFAULT_HOST
+
         def work() -> None:
             online = check_connectivity(timeout=float(self.timeout_var.get()))
-            report = collect_network_environment_report()
+            report = collect_network_environment_report(portal_host=portal_host)
             self.events.put(("network", (online, report)))
 
         threading.Thread(target=work, daemon=True).start()

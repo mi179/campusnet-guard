@@ -682,7 +682,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
     print()
     print("代理/VPN 兼容性:")
-    for line in format_network_environment_lines(collect_network_environment_report()):
+    for line in format_network_environment_lines(
+        collect_network_environment_report(portal_host=account.host)
+    ):
         print(line)
 
     return 0

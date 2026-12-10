@@ -13,8 +13,14 @@ import platform as platform_module
 import re
 import subprocess
 from dataclasses import dataclass, field
-from typing import Callable, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 from urllib.parse import urlsplit, urlunsplit
+
+from cyber_lobster.portal_binding import (
+    PortalBindingDiagnosis,
+    diagnose_portal_binding,
+    format_portal_binding_lines,
+)
 
 
 PROXY_ENV_KEYS = (
@@ -76,6 +82,7 @@ class NetworkEnvironmentReport:
     system_proxy: SystemProxyStatus
     env_proxy_vars: dict[str, str] = field(default_factory=dict)
     suspicious_interfaces: tuple[str, ...] = ()
+    portal_binding: PortalBindingDiagnosis | None = None
 
     @property
     def has_proxy_risk(self) -> bool:
@@ -83,6 +90,7 @@ class NetworkEnvironmentReport:
             self.system_proxy.enabled
             or any(key in RISK_PROXY_ENV_KEYS for key in self.env_proxy_vars)
             or self.suspicious_interfaces
+            or (self.portal_binding is not None and self.portal_binding.needs_direct_rule_hint)
         )
 
 
@@ -243,16 +251,36 @@ def collect_network_environment_report(
     environ: Mapping[str, str] | None = None,
     runner: Callable[[Sequence[str]], str] | None = None,
     system_name: str | None = None,
+    *,
+    portal_host: str = "",
+    resolver: Callable[[str], str] | None = None,
+    nametoindex: Callable[[str], int] | None = None,
+    socket_factory: Callable[..., Any] | None = None,
+    setsockopt_fn: Callable[..., Any] | None = None,
 ) -> NetworkEnvironmentReport:
     system = (system_name or platform_module.system()).lower()
     if system == "windows":
         system_proxy = get_windows_system_proxy_status()
     else:
         system_proxy = SystemProxyStatus(enabled=None, detail="仅 Windows 系统代理可读取")
+    portal_binding = (
+        diagnose_portal_binding(
+            portal_host,
+            system_name=system,
+            runner=runner,
+            resolver=resolver,
+            nametoindex=nametoindex,
+            socket_factory=socket_factory,
+            setsockopt_fn=setsockopt_fn,
+        )
+        if portal_host
+        else None
+    )
     return NetworkEnvironmentReport(
         system_proxy=system_proxy,
         env_proxy_vars=collect_env_proxy_vars(environ),
         suspicious_interfaces=find_suspicious_interfaces(runner=runner, system_name=system),
+        portal_binding=portal_binding,
     )
 
 
@@ -281,6 +309,9 @@ def format_network_environment_lines(report: NetworkEnvironmentReport) -> list[s
         lines.append("可疑 VPN/TUN 网卡: [提示] " + "；".join(report.suspicious_interfaces[:5]))
     else:
         lines.append("可疑 VPN/TUN 网卡: [正常] 未发现")
+
+    if report.portal_binding is not None:
+        lines.extend(format_portal_binding_lines(report.portal_binding))
 
     if report.has_proxy_risk:
         lines.append("建议: 认证失败时先暂停代理/VPN/TUN，或把认证服务器地址加入直连规则后重试。")
