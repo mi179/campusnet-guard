@@ -38,6 +38,7 @@ from cyber_lobster.auth_service import (
     response_message,
 )
 from cyber_lobster.constants import (
+    EXIT_REJECTED,
     CHECK_TIMEOUT,
     DEFAULT_HOST,
     DEFAULT_SERVICE,
@@ -52,7 +53,7 @@ from cyber_lobster.system import (
     get_memory_info,
     format_memory,
 )
-from cyber_lobster.network import check_gateways, check_connectivity
+from cyber_lobster.network import check_gateways, check_connectivity, wait_online
 from cyber_lobster.network_environment import (
     collect_network_environment_report,
     format_network_environment_lines,
@@ -473,10 +474,16 @@ def cmd_watch(args: argparse.Namespace) -> int:
 
                 try:
                     result = login_account(account, max_session_attempts=1, request_retries=2)
-                    if result.success:
+                    if result.success and wait_online(check_connectivity, timeout):
                         success("重连成功")
                         notify_win32("CampusNet Guard", "校园网已自动重新连通！")
                         fail_count = 0
+                    elif result.success:
+                        warn("认证已通过，但外网仍然不通")
+                    elif result.rejected:
+                        error(f"认证服务器拒绝登录: {error_text(result)}")
+                        error("守护已停止，不再自动提交账号密码。处理好账号问题后请手动重新启动守护。")
+                        return EXIT_REJECTED
                     else:
                         warn(f"重连失败: {error_text(result, 60)}")
                 except Exception as exc:

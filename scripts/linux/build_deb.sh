@@ -83,6 +83,8 @@ After=network-online.target
 Type=simple
 ExecStart=/usr/bin/campusnet start --interval 10
 Restart=on-failure
+# 退出码 3 = 认证服务器明确拒绝，重启只会反复提交密码
+RestartPreventExitStatus=3
 RestartSec=30
 
 [Install]

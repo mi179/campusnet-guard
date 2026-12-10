@@ -25,13 +25,14 @@ from cyber_lobster.auth_service import (
     response_message,
 )
 from cyber_lobster.constants import (
+    EXIT_REJECTED,
     CHECK_TIMEOUT,
     DEFAULT_HOST,
     SERVICE_MENU,
     SERVICE_NAMES,
     WATCH_INTERVAL,
 )
-from cyber_lobster.network import check_connectivity
+from cyber_lobster.network import check_connectivity, wait_online
 from cyber_lobster.help_text import print_user_guide
 
 
@@ -133,6 +134,7 @@ def run_watch_loop(cfg: GlobalConfig) -> int:
 
     fail_count = 0
     reconnect_count = 0
+    rejected_reason = ""
     import sys as _sys
 
     # Linux: 设置终端为 raw 模式以获取单次按键
@@ -168,11 +170,16 @@ def run_watch_loop(cfg: GlobalConfig) -> int:
 
                 try:
                     result = login_account(account, max_session_attempts=1, request_retries=2)
-                    if result.success:
+                    if result.success and wait_online(check_connectivity, CHECK_TIMEOUT):
                         reconnect_count += 1
                         msg = f"✅ 重连成功 (累计 {reconnect_count} 次)"
                         notify_win32("🦞 CampusNet Guard", "校园网已自动重新连通！")
                         fail_count = 0
+                    elif result.success:
+                        msg = "❌ 认证已通过，但外网仍然不通"
+                    elif result.rejected:
+                        rejected_reason = error_text(result)
+                        break
                     else:
                         msg = f"❌ 重连失败: {error_text(result, 60)}"
                 except Exception as exc:
@@ -239,6 +246,13 @@ def run_watch_loop(cfg: GlobalConfig) -> int:
                 _termios.tcsetattr(_sys.stdin.fileno(), _termios.TCSADRAIN, _old_termios)
             except Exception:
                 pass
+
+    # 只有“被明确拒绝”会走到这里；终端设置已在 finally 里恢复
+    print("\n")
+    error(f"认证服务器拒绝登录: {rejected_reason}")
+    error("守护已停止，不再自动提交账号密码。处理好账号问题后请手动重新启动守护。")
+    input("  按 Enter 返回主菜单...")
+    return EXIT_REJECTED
 
 
 # ── 外观系统 2.0：内置皮肤库 ──

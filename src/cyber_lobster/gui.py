@@ -30,7 +30,7 @@ from cyber_lobster.auth_service import (
     password_available,
 )
 from cyber_lobster.constants import DEFAULT_HOST, SERVICE_NAMES, SERVICE_VALUES
-from cyber_lobster.network import check_connectivity
+from cyber_lobster.network import check_connectivity, wait_online
 from cyber_lobster.network_environment import (
     collect_network_environment_report,
     format_network_environment_lines,
@@ -566,7 +566,15 @@ class CyberLobsterGUI(tk.Tk):
                 self.events.put(("watch_log", "检测到断网，正在重连..."))
                 result = login_account(account, max_session_attempts=1, request_retries=2)
                 if result.success:
-                    self.events.put(("watch_log", "重连成功。"))
+                    if wait_online(check_connectivity, float(self.timeout_var.get())):
+                        self.events.put(("watch_log", "重连成功。"))
+                    else:
+                        self.events.put(("watch_log", "认证已通过，但外网仍然不通。"))
+                elif result.rejected:
+                    self.events.put(("watch_error",
+                                     f"认证服务器拒绝登录: {error_text(result)}。"
+                                     "守护已停止，处理好账号问题后请手动重新开始守护。"))
+                    break
                 else:
                     self.events.put(("watch_log", f"重连失败: {error_text(result, 80)}"))
 
