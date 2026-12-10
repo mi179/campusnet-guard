@@ -82,7 +82,7 @@ class TestConfigPath(TestCase):
                         target = config.set_config_path(target_dir, copy_existing=False)
                         resolved = Path(config.config_path())
 
-                        self.assertEqual(target, target_dir / "config.json")
+                        self.assertEqual(target.resolve(), (target_dir / "config.json").resolve())
                         self.assertEqual(resolved, target)
                         self.assertTrue(target.is_file())
                         self.assertEqual(

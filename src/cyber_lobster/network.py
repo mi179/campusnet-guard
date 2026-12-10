@@ -4,10 +4,11 @@ import subprocess
 import re
 import statistics
 import sys
+import time
 from dataclasses import dataclass, field
 from typing import Optional
 from urllib.error import HTTPError, URLError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 
 @dataclass
@@ -154,7 +155,7 @@ def _probe_connectivity(probe: ConnectivityProbe, timeout: float) -> bool:
             "Cache-Control": "no-cache",
         },
     )
-    opener = build_opener(_NoRedirect)
+    opener = build_opener(ProxyHandler({}), _NoRedirect)
 
     try:
         with opener.open(request, timeout=timeout) as response:
@@ -181,4 +182,17 @@ def check_connectivity(timeout: float = 3.0) -> bool:
         if _probe_connectivity(probe, timeout=timeout):
             return True
 
+    return False
+
+
+def wait_online(check, timeout: float, attempts: int = 3, delay: float = 2.0) -> bool:
+    """认证通过后网关放行可能有延迟，复查几次外网。check 是联网检测函数。"""
+    for attempt in range(attempts):
+        try:
+            if check(timeout=timeout):
+                return True
+        except Exception:
+            pass
+        if attempt < attempts - 1:
+            time.sleep(delay)
     return False
