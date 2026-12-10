@@ -25,6 +25,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Optional
@@ -161,7 +162,8 @@ def save(cfg: GlobalConfig) -> bool:
         path = _resolve_config_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         accounts, _ = _protect_legacy_accounts(cfg.accounts)
-        path.write_text(
+        _write_atomic(
+            path,
             json.dumps({
                 "current_user_id": cfg.current_user_id,
                 "accounts": accounts,
@@ -171,7 +173,6 @@ def save(cfg: GlobalConfig) -> bool:
                 "current_skin": cfg.current_skin,
                 "custom_skins": cfg.custom_skins,
             }, indent=2, ensure_ascii=False),
-            encoding="utf-8",
         )
         cfg.accounts = accounts
         # Unix 权限：仅 owner 可读写
@@ -186,6 +187,21 @@ def save(cfg: GlobalConfig) -> bool:
     except OSError as exc:
         print(f"[config] [ERROR] 保存失败: {exc}", file=sys.stderr)
         return False
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    """先写同目录临时文件再替换，写到一半中断时原配置仍然完整。"""
+    target = path.resolve()  # 配置是软链时更新它指向的文件，保留软链
+    fd, tmp = tempfile.mkstemp(prefix=".config-", suffix=".tmp", dir=target.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, target)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def config_path() -> str:
