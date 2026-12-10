@@ -14,8 +14,9 @@ import json
 import logging
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Optional
+from urllib.parse import parse_qs, quote, unquote
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -39,6 +40,12 @@ USER_AGENT = (
 
 # 已加密的密码 hash 是 256 位 hex（1024-bit RSA 输出）
 RE_ENCRYPTED_HASH = re.compile(r"^[0-9a-f]{256}$")
+
+
+NO_QUERY_STRING = (
+    "没拿到认证参数（queryString），本次没有向认证服务器提交任何账号信息。"
+    "如果当前已经在线，请先下线再试；否则请检查是否连着校园网"
+)
 
 
 # ── 数据结构 ──────────────────────────────────────────────
@@ -69,6 +76,46 @@ class LoginResult:
     status_code: Optional[int] = None
     body: str = ""
     error: str = ""
+    rejected: bool = False                         # 服务器明确拒绝，不要重复提交凭据
+    submitted: bool = False                        # 登录请求已经尝试发出，本次调用不再重发
+
+
+# ── RSA 公钥检查（移植自路由器版 rsa-encrypt.py 的 check_key） ──
+
+RE_KEY_HEX = re.compile(r"[0-9a-fA-F]{1,1024}")
+MIN_MODULUS_BITS = 512
+
+
+class PublicKeyError(RuntimeError):
+    """认证服务器给的公钥起不到保护密码的作用。"""
+
+
+def validate_public_key(modulus_hex: str, exponent_hex: str = "10001") -> None:
+    """拒绝畸形或退化的公钥，例如 e=1 时“密文”可以直接还原出密码。
+
+    这只是纵深防御：攻击者换成自己的一对格式正常的密钥，仍然能通过检查并解出
+    密码。认证走明文 HTTP 时，客户端无法确认公钥来自真正的认证服务器。
+    """
+    for value in (modulus_hex, exponent_hex):
+        if not isinstance(value, str) or not RE_KEY_HEX.fullmatch(value):
+            raise PublicKeyError("拒绝使用认证服务器公钥：格式无效或过长")
+
+    n = int(modulus_hex, 16)
+    e = int(exponent_hex, 16)
+
+    if e < 3:
+        reason = "指数过小"
+    elif e % 2 == 0:
+        reason = "指数是偶数"
+    elif n.bit_length() < MIN_MODULUS_BITS:
+        reason = f"模数不足 {MIN_MODULUS_BITS} 位"
+    elif n % 2 == 0:
+        reason = "模数是偶数"
+    elif e >= n:
+        reason = "指数不小于模数"
+    else:
+        return
+    raise PublicKeyError(f"拒绝使用认证服务器公钥：{reason}")
 
 
 # ── RSA 加密（与浏览器 JS 行为一致） ──
@@ -99,7 +146,7 @@ def fetch_public_key(
         own_session = True
 
     try:
-        resp = session.post(url, data=data, timeout=timeout)
+        resp = session.post(url, data=data, timeout=timeout, allow_redirects=False)
         if resp.status_code == 200 and resp.text:
             info = resp.json()
             exp = info.get("publicKeyExponent", "")
@@ -131,7 +178,12 @@ def rsa_encrypt_password(password: str, modulus_hex: str, exponent_hex: str = "1
 
     返回:
         密文 hex 字符串（不含空格），约 256 字符。
+
+    异常:
+        PublicKeyError: 公钥未通过 validate_public_key，此时不做任何加密。
     """
+    validate_public_key(modulus_hex, exponent_hex)
+
     # 1. 反转
     rev = password[::-1]  # 与 JS: password.split("").reverse().join("") 一致
 
@@ -197,23 +249,9 @@ def ensure_encrypted_password(
         logger.info("密码已是加密 hash，跳过 RSA")
         return pwd
 
-    qs = query_string or creds.query_string
+    qs = query_string or creds.query_string or detect_query_string()
     if not qs:
-        logger.info("🔍 queryString 为空，自动检测中...")
-        qs = detect_query_string()
-    if not qs:
-        logger.warning("⚠ 自动检测失败，回退默认值")
-        # 下面是结构示例，不是可用的真实抓包：地址用 RFC 5737 文档段、MAC 用 RFC 7042
-        # 文档段、交换机端口用占位符。wlanuserip 必须与当前客户端实际地址一致才可能
-        # 通过认证，所以这条兜底的作用是保持请求结构合法，而不是真的能登上。
-        qs = (
-            "wlanuserip%3D198.51.100.24"
-            "%26wlanacname%3Dlogic"
-            "%26nasip%3D198.51.100.17"
-            "%26wlanparameter%3D00-00-5e-00-53-36"
-            "%26url%3Dhttp%3A%2F%2Fwww.baidu.com%2F"
-            "%26userlocation%3Dethtrunk%2FX%3AYYYY.0"
-        )
+        raise RuntimeError(NO_QUERY_STRING)
 
     key = fetch_public_key(host, qs, session=session)
     if not key:
@@ -236,10 +274,15 @@ def create_session(retries: int = DEFAULT_MAX_RETRIES,
     # network, so using an upstream proxy often breaks login.
     session.trust_env = False
 
+    # 只重试连接没建立成功的情况；请求一旦发出，绝不在底层自动重发账号密码
     retry_strategy = Retry(
-        total=retries,
+        total=None,
+        connect=retries,
+        read=0,
+        status=0,
+        other=0,
+        redirect=False,
         backoff_factor=backoff,
-        status_forcelist=[500, 502, 503, 504],
         allowed_methods=["POST"],
     )
     adapter = HTTPAdapter(max_retries=retry_strategy)
@@ -316,19 +359,11 @@ def _raw_login(session: requests.Session,
     data = build_form_data(creds, encrypted_password)
 
     try:
-        resp = session.post(url, data=data, timeout=timeout)
-        body = resp.text
-
-        # ePortal 返回 GBK 编码，requests.text 用 UTF-8 解码会乱码
-        # 改用 resp.content 并尝试 GBK 优先
-        raw = resp.content
-        body = _decode_response(raw)
-        if resp.status_code == 200:
-            logger.info("✅ 登录 HTTP 200 —— %s", body[:120])
-            return LoginResult(success=True, status_code=200, body=body)
-        else:
-            logger.warning("登录返回 HTTP %d: %s", resp.status_code, body[:200])
-            return LoginResult(success=False, status_code=resp.status_code, body=body)
+        resp = session.post(url, data=data, timeout=timeout, allow_redirects=False)
+        # 不用 resp.text：门户可能返回 GBK，按字节自己解码
+        body = _decode_response(resp.content)
+        return _judge_login_body(body, resp.status_code,
+                                 secrets=(creds.password, encrypted_password))
 
     except requests.exceptions.Timeout:
         msg = f"POST 超时（>{timeout}s）"
@@ -346,6 +381,43 @@ def _raw_login(session: requests.Session,
         return LoginResult(success=False, error=msg)
 
 
+def _clean_server_text(text: str, secrets: tuple) -> str:
+    """服务器文字进日志前：抹掉本次提交的密码和密文、去控制字符、限长。"""
+    for secret in secrets:
+        if secret:
+            text = text.replace(secret, "***")
+    return re.sub(r"[\x00-\x1f\x7f]", " ", text).strip()[:200]
+
+
+def _judge_login_body(body: str, status_code: int = 200,
+                      secrets: tuple = ()) -> LoginResult:
+    """只有 HTTP 200 且 JSON 里 result == "success" 才算登录成功。
+
+    失败时 error 一定非空，避免调用方退回去打印服务器原始正文。
+    """
+    data = parse_login_response(body)
+    if not isinstance(data, dict) or not isinstance(data.get("result"), str):
+        msg = ("认证服务器返回的内容无法识别（不是带 result 字段的 JSON）"
+               if status_code == 200 else f"认证服务器返回 HTTP {status_code}")
+        logger.warning(msg)
+        return LoginResult(success=False, status_code=status_code, body=body, error=msg)
+
+    if data["result"] == "success":
+        if status_code == 200:
+            logger.info("✅ 登录成功")
+            return LoginResult(success=True, status_code=200, body=body)
+        msg = f"认证服务器返回 HTTP {status_code}"
+        logger.warning(msg)
+        return LoginResult(success=False, status_code=status_code, body=body, error=msg)
+
+    reason = _clean_server_text(str(data.get("message") or ""), secrets)
+    result_text = _clean_server_text(str(data["result"]), secrets)[:40]
+    msg = reason or f"服务器拒绝登录（result={result_text}，未给原因）"
+    logger.warning("登录被拒绝: %s", msg)
+    return LoginResult(success=False, status_code=status_code, body=body, error=msg,
+                       rejected=True)
+
+
 def login(creds: PortalCredentials,
           host: str = DEFAULT_HOST,
           referer: str = "",
@@ -359,7 +431,7 @@ def login(creds: PortalCredentials,
       - RSA 公钥获取（若密码为明文）
       - 密码加密（反转 + RSA-1024）
       - Cookie 注入
-      - 指数退避重试
+      - 登录请求只发一次
 
     参数:
         creds:       认证凭据（password 可为明文或已加密 hash）
@@ -379,15 +451,14 @@ def login(creds: PortalCredentials,
                        username=creds.user_id)
         own_session = True
 
-    # ── 自动检测 queryString（若为空）──
-    if not creds.query_string:
-        logger.info("🔍 queryString 为空，尝试自动检测...")
-        detected = detect_query_string()
-        if detected:
-            creds.query_string = detected
-            logger.info("✅ 自动检测到 queryString")
-        else:
-            logger.warning("⚠ 自动检测失败，仍使用默认值")
+    # ── queryString：现场抓到的优先（保存的可能已过期），都没有就什么都不提交 ──
+    detected = detect_query_string()
+    if detected:
+        creds = replace(creds, query_string=detected)
+        logger.info("✅ 使用现场检测到的 queryString")
+    elif not creds.query_string:
+        logger.warning(NO_QUERY_STRING)
+        return LoginResult(success=False, error=NO_QUERY_STRING)
 
     if not referer:
         referer = build_referer(host, creds)
@@ -399,25 +470,11 @@ def login(creds: PortalCredentials,
     except RuntimeError as exc:
         return LoginResult(success=False, error=str(exc))
 
-    last_result = LoginResult(success=False, error="未执行")
-
-    for attempt in range(1, max_retries + 1):
-        logger.debug("🔄 登录尝试 %d/%d  %s:%s",
-                     attempt, max_retries, host, creds.user_id)
-
-        result = _raw_login(session, host, creds, encrypted_pwd, timeout)
-
-        if result.success:
-            return result
-
-        last_result = result
-
-        if attempt < max_retries:
-            wait = 2 ** attempt
-            logger.info("⏳ %d 秒后重试...", wait)
-            time.sleep(wait)
-
-    return last_result
+    # 一次调用最多发一次登录请求：发出后结果不明也不重发。
+    # 连接建不起来的重试由 Session 的传输层完成；下一次尝试交给调用方决定。
+    result = _raw_login(session, host, creds, encrypted_pwd, timeout)
+    result.submitted = True
+    return result
 
 
 def login_with_session_retry(
@@ -428,7 +485,7 @@ def login_with_session_retry(
         timeout: int = DEFAULT_TIMEOUT,
 ) -> LoginResult:
     """
-    外层重试 —— 每次挂掉都重建整个 Session。
+    外层重试 —— 只在登录请求还没发出时（如拿不到公钥）重建 Session 再试。
     """
     for attempt in range(1, max_session_attempts + 1):
         logger.info("🔄 会话级重试 %d/%d", attempt, max_session_attempts)
@@ -439,7 +496,7 @@ def login_with_session_retry(
 
         result = login(creds, host=host, session=session,
                        max_retries=request_retries, timeout=timeout)
-        if result.success:
+        if result.success or result.rejected or result.submitted:
             return result
 
         if attempt < max_session_attempts:
@@ -470,21 +527,20 @@ def detect_query_string(
         session = requests.Session()
         session.trust_env = False
         resp = session.get(test_url, timeout=timeout, allow_redirects=False)
-    except requests.RequestException:
+    except (requests.RequestException, ValueError):  # ValueError: 畸形跳转地址
         return ""
 
-    # 检查 302 跳转到 portal
+    # 只认带 wlanuserip 的跳转，普通网站跳转的参数不算认证参数
     location = resp.headers.get("Location", "")
-    if not location:
+    if resp.status_code not in (301, 302, 303, 307, 308) or "?" not in location:
         return ""
 
-    # 提取 ? 后的参数
-    if "?" in location:
-        qs = location.split("?", 1)[1]
-        logger.info("📡 自动捕获 queryString: %s...", qs[:80])
-        return qs
+    qs = location.split("?", 1)[1]
+    if not parse_qs(_plain_query(qs)).get("wlanuserip"):
+        return ""
 
-    return ""
+    logger.info("📡 自动捕获 queryString（%d 字符）", len(qs))
+    return qs
 
 
 def build_double_encoded_qs(raw_query_string: str) -> str:
@@ -500,41 +556,23 @@ def build_double_encoded_qs(raw_query_string: str) -> str:
 
 # ── 辅助函数 ──
 
+def _plain_query(query_string: str) -> str:
+    """配置里可能存的是整体编码过的参数（wlanuserip%3D...），还原成普通形式。"""
+    return query_string if "=" in query_string else unquote(query_string)
+
+
 def build_referer(host: str, creds: PortalCredentials) -> str:
-    """构造 Referer URL。"""
-    params = {
-        "wlanuserip": "198.51.100.24",
-        "wlanacname": "logic",
-        "nasip": "198.51.100.17",
-        "wlanparameter": "00-00-5e-00-53-36",
-        "userlocation": "ethtrunk/X:YYYY.0",
-    }
-
-    if creds.query_string:
-        for key in params:
-            marker = f"{key}%3D"
-            if marker in creds.query_string:
-                try:
-                    start = creds.query_string.index(marker) + len(marker)
-                    end = creds.query_string.index("%26", start) if "%26" in creds.query_string[start:] else len(creds.query_string)
-                    params[key] = creds.query_string[start:end]
-                except ValueError:
-                    pass
-
-    return (
-        f"http://{host}/eportal/index.jsp?"
-        f"wlanuserip={params['wlanuserip']}"
-        f"&wlanacname={params['wlanacname']}"
-        f"&nasip={params['nasip']}"
-        f"&wlanparameter={params['wlanparameter']}"
-        f"&url=http://www.baidu.com/"
-        f"&userlocation={params['userlocation']}"
-    )
+    """用本次实际的 queryString 构造 Referer，不填任何示例值。"""
+    query = quote(_plain_query(creds.query_string), safe="=&%:/.-_~+,")
+    return f"http://{host}/eportal/index.jsp" + (f"?{query}" if query else "")
 
 
 def _decode_response(raw: bytes) -> str:
-    """尝试用 GBK 解码，失败回退 UTF-8（ePortal 返回 GBK 编码）。"""
-    for charset in ("gbk", "utf-8", "latin-1"):
+    """先按 UTF-8 解码，失败再按 GB18030（GBK 的超集）。
+
+    顺序不能反：UTF-8 中文常常能被 GBK“成功”解成乱码，甚至吞掉引号导致 JSON 解析失败。
+    """
+    for charset in ("utf-8-sig", "gb18030", "latin-1"):
         try:
             return raw.decode(charset)
         except (UnicodeDecodeError, LookupError):
@@ -557,36 +595,27 @@ def parse_login_response(body: str) -> dict:
 def logout(host: str = DEFAULT_HOST, timeout: int = 5) -> LoginResult:
     """发送 ePortal 注销请求。
 
-    尝试多个常见注销端点:
-      1. /eportal/InterFace.do?method=logout
-      2. /drcom/logout
-      3. /cgi-bin/srun_portal?action=logout
+    只有 HTTP 200 且 JSON 里 result == "success" 才算注销成功。
+    以前还会试另外两个别家认证系统的地址并把任意 200 当成功，回复格式无从核实，已移除。
     """
-    endpoints = [
-        f"http://{host}/eportal/InterFace.do?method=logout",
-        f"http://{host}/drcom/logout",
-        f"http://{host}/cgi-bin/srun_portal",
-    ]
-    # 第三个需要带参数
-    params_list = [
-        {},
-        {},
-        {"action": "logout"},
-    ]
+    url = f"http://{host}/eportal/InterFace.do?method=logout"
+    try:
+        session = create_session(retries=1)
+        resp = session.post(url, data={}, timeout=timeout, allow_redirects=False)
+    except requests.RequestException as exc:
+        return LoginResult(success=False, error=f"注销请求失败: {type(exc).__name__}")
 
-    for url, params in zip(endpoints, params_list):
-        try:
-            session = create_session(retries=1)
-            resp = session.post(url, data=params, timeout=timeout)
-            if resp.status_code == 200:
-                body = _decode_response(resp.content)
-                logger.info("注销请求已发送 (%s)", url)
-                return LoginResult(success=True, status_code=200, body=body)
-        except requests.RequestException as exc:
-            logger.debug("注销端点 %s 失败: %s", url, exc)
-            continue
-
-    return LoginResult(success=False, error="所有注销端点均失败")
+    body = _decode_response(resp.content)
+    data = parse_login_response(body)
+    if not isinstance(data, dict) or "result" not in data:
+        msg = (f"认证服务器返回 HTTP {resp.status_code}" if resp.status_code != 200
+               else "认证服务器返回的内容无法识别，不能确认已下线")
+    elif resp.status_code == 200 and data["result"] == "success":
+        return LoginResult(success=True, status_code=200, body=body)
+    else:
+        msg = (_clean_server_text(str(data.get("message") or ""), ())
+               or f"认证服务器没有确认下线（HTTP {resp.status_code}）")
+    return LoginResult(success=False, status_code=resp.status_code, body=body, error=msg)
 
 
 # ── 独立运行入口 ──
