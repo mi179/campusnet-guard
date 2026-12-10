@@ -1,17 +1,50 @@
 """登录结果判定。账号、密码和服务器回复都是合成的测试数据。"""
 
 import json
-from unittest import TestCase
+import os
+from pathlib import Path
+from unittest import SkipTest, TestCase
 from unittest.mock import MagicMock, patch
 
 from cyber_lobster import network_login
 from cyber_lobster.network_login import PortalCredentials
 
+ENV_PORTAL_FIXTURES = "CAMPUS_PORTAL_FIXTURES"
 
-def _session(raw: bytes, status: int = 200):
+
+def _resolve_shared_portal_fixtures() -> tuple[Path | None, str]:
+    env_value = os.environ.get(ENV_PORTAL_FIXTURES, "").strip()
+    if env_value:
+        candidate = Path(env_value).expanduser()
+        manifest = candidate / "manifest.json"
+        if manifest.is_file():
+            return (candidate, "")
+        return (
+            None,
+            f"环境变量 {ENV_PORTAL_FIXTURES} 指向的共享样本不存在: {manifest}",
+        )
+
+    repo_root = Path(__file__).resolve().parents[1]
+    relative_candidates = (
+        repo_root / "../network/ax3000t-campus-delivery/tests/fixtures/portal",
+        repo_root / "../ax3000t-campus-delivery/tests/fixtures/portal",
+    )
+    for rel in relative_candidates:
+        resolved = rel.resolve()
+        if (resolved / "manifest.json").is_file():
+            return (resolved, "")
+    checked = ", ".join(str(p) for p in relative_candidates)
+    return (
+        None,
+        f"未找到共享门户样本 manifest.json（已检查相对路径: {checked}；可通过 {ENV_PORTAL_FIXTURES} 指定）",
+    )
+
+
+def _session(raw: bytes, status: int = 200, headers: dict | None = None):
     session = MagicMock()
     session.post.return_value.status_code = status
     session.post.return_value.content = raw
+    session.post.return_value.headers = dict(headers or {})
     return session
 
 
@@ -86,3 +119,35 @@ class TestLoginResult(TestCase):
                 self.assertFalse(result.success)
                 self.assertTrue(result.error)
                 self.assertFalse(result.rejected)
+
+    def test_shared_portal_login_fixtures(self):
+        portal_dir, skip_reason = _resolve_shared_portal_fixtures()
+        if portal_dir is None:
+            self.skipTest(skip_reason)
+
+        manifest = json.loads((portal_dir / "manifest.json").read_text(encoding="utf-8"))
+        categories = {case["category"] for case in manifest["login_cases"]}
+        self.assertTrue({"success", "fail+message", "GBK", "BOM", "200+HTML", "3xx"} <= categories)
+
+        for case in manifest["login_cases"]:
+            with self.subTest(case=case["id"]):
+                raw = (portal_dir / case["body_file"]).read_bytes()
+                session = _session(raw, status=case["status"], headers=case.get("headers"))
+                result = _login(session)
+                expected = case["expected"]
+
+                self.assertEqual(result.success, expected["accepted"])
+                self.assertEqual(result.rejected, expected["explicit_rejection"])
+                self.assertEqual(session.post.call_count, 1)
+                if expected["accepted"]:
+                    self.assertIn(expected["message"], result.body)
+                elif expected["explicit_rejection"]:
+                    self.assertEqual(result.error, expected["message"])
+                else:
+                    self.assertTrue(result.error)
+
+    def test_shared_portal_fixtures_skip_cleanly_with_reason_when_missing(self):
+        with patch.dict(os.environ, {ENV_PORTAL_FIXTURES: "/nonexistent/portal-fixtures-dir"}):
+            with self.assertRaises(SkipTest) as ctx:
+                self.test_shared_portal_login_fixtures()
+        self.assertIn(ENV_PORTAL_FIXTURES, str(ctx.exception))

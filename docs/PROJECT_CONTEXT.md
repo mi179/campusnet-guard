@@ -10,7 +10,7 @@
 - 当前支持的安装包：Windows x64、Debian/Ubuntu（架构无关 DEB）、macOS Apple Silicon、macOS Intel
 - OpenWrt / 爱快等软路由只支持在设备上用源码跑 CLI，没有 ipk 或其它路由安装包
 - Python 包版本同时维护在 `pyproject.toml` 与 `src/cyber_lobster/__init__.py`
-- 最近一次完整本地测试：97 项 `unittest` 通过
+- 最近一次完整本地测试：101 项 `unittest` 通过
 
 ## 已发布安装包
 
