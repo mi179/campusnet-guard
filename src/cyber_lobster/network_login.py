@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, quote, unquote
 import requests
 from urllib3.util.retry import Retry
 
+from cyber_lobster import portal_trace
 from cyber_lobster.constants import DEFAULT_HOST, DEFAULT_SERVICE
 from cyber_lobster.portal_binding import (
     PortalBindRuntimeState,
@@ -83,6 +84,8 @@ class LoginResult:
     error: str = ""
     rejected: bool = False                         # 服务器明确拒绝，不要重复提交凭据
     submitted: bool = False                        # 登录请求已经尝试发出，本次调用不再重发
+    direct_rule_hint: str = ""                     # GUI 不必解析可能包含敏感信息的错误原文
+    fake_ip_detected: bool = False
 
 
 # ── RSA 公钥检查（移植自路由器版 rsa-encrypt.py 的 check_key） ──
@@ -477,6 +480,10 @@ def _attach_binding_fallback_hint(
         return result
     summary = adapter.fallback_summary()
     hint = adapter.fallback_direct_rule_hint()
+    result.direct_rule_hint = hint
+    result.fake_ip_detected = any(
+        inspection.fake_ip_detected for inspection in adapter.state.inspections_by_ip.values()
+    )
     if summary and (not hint or hint not in result.error) and summary not in result.error:
         suffix = f"（{summary}）"
         result.error = f"{result.error}{suffix}" if result.error else suffix
@@ -528,6 +535,7 @@ def login(creds: PortalCredentials,
             logger.info("✅ 使用现场检测到的 queryString")
         elif not creds.query_string:
             logger.warning(NO_QUERY_STRING)
+            portal_trace.login_result("no_query")
             return _attach_binding_fallback_hint(
                 session,
                 host,
@@ -542,6 +550,7 @@ def login(creds: PortalCredentials,
         try:
             encrypted_pwd = ensure_encrypted_password(creds, host, session=session)
         except RuntimeError as exc:
+            portal_trace.login_result("preparation_failed")
             return _attach_binding_fallback_hint(
                 session,
                 host,
@@ -552,6 +561,8 @@ def login(creds: PortalCredentials,
         # 连接建不起来的重试由 Session 的传输层完成；下一次尝试交给调用方决定。
         result = _raw_login(session, host, creds, encrypted_pwd, timeout)
         result.submitted = True
+        outcome = "success" if result.success else "rejected" if result.rejected else "error"
+        portal_trace.login_result(outcome, result.status_code)
         return _attach_binding_fallback_hint(session, host, result)
     finally:
         if own_session:

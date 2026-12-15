@@ -41,6 +41,8 @@ from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
 from urllib3.poolmanager import PoolManager
 from urllib3.util.connection import allowed_gai_family
 
+from cyber_lobster import portal_trace
+
 logger = logging.getLogger("cyber-lobster.binding")
 
 # Platform socket option constants verified against platform SDK headers:
@@ -1344,8 +1346,15 @@ class _BoundConnectionMixin:
     """urllib3 connection mixin binding sockets to a physical interface via weakref."""
 
     _portal_adapter_ref: weakref.ReferenceType[PortalDirectHTTPAdapter] | None = None
+    _portal_mode = "unknown"
+
+    def request(self, method: str, url: str, *args: Any, **kwargs: Any) -> None:
+        super().request(method, url, *args, **kwargs)
+        if method == "POST":
+            portal_trace.request_sent(url, self.sock, self._portal_mode)
 
     def _new_conn(self) -> socket.socket:
+        self._portal_mode = "unknown"
         ref = self._portal_adapter_ref
         adapter = ref() if ref is not None else None
         if adapter is None or not adapter.host:
@@ -1356,13 +1365,14 @@ class _BoundConnectionMixin:
             dns_host = dns_host.strip("[]")
 
         try:
-            return adapter._connect_socket(
+            sock, self._portal_mode = adapter._connect_socket(
                 host=dns_host,
                 port=self.port,
                 timeout=self.timeout,
                 source_address=self.source_address,
                 socket_options=self.socket_options,
             )
+            return sock
         except socket.gaierror as exc:
             name_err = getattr(urllib3_exceptions, "NameResolutionError", None)
             if name_err is not None:
@@ -1571,7 +1581,8 @@ class PortalDirectHTTPAdapter(HTTPAdapter):
         timeout: Any,
         source_address: tuple[str, int] | None,
         socket_options: Sequence[tuple[Any, ...]] | None,
-    ) -> Any:
+    ) -> tuple[socket.socket, str]:
+        """Return this socket's binding outcome, independent of earlier candidates."""
         family = allowed_gai_family()
         addrinfos = self._getaddrinfo_fn(host, port, family, socket.SOCK_STREAM)
         if not addrinfos:
@@ -1585,6 +1596,13 @@ class PortalDirectHTTPAdapter(HTTPAdapter):
 
             sock = None
             bound_this_attempt = False
+            mode = "default"
+            if target_key in self.state.disabled_targets:
+                mode = "disabled"
+            elif inspection.fake_ip_detected:
+                mode = "fake_ip"
+            elif not inspection.bind_supported and (inspection.route_is_tun or inspection.fallback_reason):
+                mode = "unavailable"
             try:
                 sock = self._socket_factory(af, socktype, proto)
                 _set_standard_socket_options(sock, socket_options)
@@ -1597,7 +1615,9 @@ class PortalDirectHTTPAdapter(HTTPAdapter):
                             setsockopt_fn=self._setsockopt_fn,
                         )
                         bound_this_attempt = True
+                        mode = "bound"
                     except OSError as bind_exc:
+                        mode = "bind_failed"
                         self.state.disabled_targets.add(target_key)
                         self.state.record_fallback(
                             f"绑定物理网卡 {inspection.bind_interface} 失败"
@@ -1609,7 +1629,7 @@ class PortalDirectHTTPAdapter(HTTPAdapter):
                 sock.connect(sa)
                 if bound_this_attempt:
                     self.state.bound_succeeded = True
-                return sock
+                return sock, mode
             except OSError as conn_exc:
                 if sock is not None:
                     try:
@@ -1632,7 +1652,7 @@ class PortalDirectHTTPAdapter(HTTPAdapter):
                         _set_standard_socket_options(fallback_sock, socket_options)
                         _apply_timeout_and_source(fallback_sock, timeout, source_address)
                         fallback_sock.connect(sa)
-                        return fallback_sock
+                        return fallback_sock, "connect_failed"
                     except OSError as fallback_exc:
                         last_err = fallback_exc
                         if fallback_sock is not None:

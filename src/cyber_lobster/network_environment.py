@@ -238,7 +238,13 @@ def find_suspicious_interfaces(
             output = run(command)
         except (OSError, subprocess.SubprocessError, TimeoutError):
             continue
-        for line in _candidate_interface_lines(output):
+        if system == "darwin":
+            # ifconfig's indented inet6 lines repeat the interface after a %.
+            # Collect header names only, never the flags or address details.
+            candidates = re.findall(r"^([a-zA-Z0-9_.-]+):\s+flags=", output, re.MULTILINE)
+        else:
+            candidates = _candidate_interface_lines(output)
+        for line in candidates:
             if _looks_suspicious_interface(line):
                 label = _clean_interface_label(line)
                 if label not in found:

@@ -22,3 +22,9 @@ build/
 dist/
 outputs/
 *.spec
+
+# Per-machine handoffs and diagnostic output
+/NEXT-AGENT.md
+/campusnet-livetest/
+CampusNet-实测结果-*.zip
+.DS_Store

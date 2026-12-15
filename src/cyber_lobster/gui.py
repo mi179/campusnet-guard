@@ -22,19 +22,15 @@ from cyber_lobster.config import (
     set_config_path,
 )
 from cyber_lobster.auth_service import (
-    error_text,
     login_account,
     login_plain,
     logout_host,
-    parse_response,
     password_available,
 )
 from cyber_lobster.constants import DEFAULT_HOST, SERVICE_NAMES, SERVICE_VALUES
+from cyber_lobster.gui_messages import login_failure, network_messages
 from cyber_lobster.network import check_connectivity, wait_online
-from cyber_lobster.network_environment import (
-    collect_network_environment_report,
-    format_network_environment_lines,
-)
+from cyber_lobster.network_environment import collect_network_environment_report
 from cyber_lobster.startup import (
     StartupError,
     disable_startup,
@@ -55,6 +51,8 @@ class CyberLobsterGUI(tk.Tk):
         self.stop_event = threading.Event()
         self.watch_thread: threading.Thread | None = None
         self.worker_busy = False
+        self._checking_network = False
+        self._last_network_lines: tuple[str, ...] = ()
 
         self.status_var = tk.StringVar(value="状态: 等待检测")
         self.account_var = tk.StringVar(value="")
@@ -72,10 +70,12 @@ class CyberLobsterGUI(tk.Tk):
         startup_account = self.cfg.get_current_account()
         if self.autostart_mode and self.cfg.auto_auth and startup_account and startup_account.password:
             self.after(0, self.iconify)
-        if self.autostart_mode:
-            self._log("开机自启动模式：正在自动检测配置和网络状态。")
+        if not self.cfg.account_ids():
+            self._log("程序已启动，请先到“高级”页添加校园网账号。")
+        elif self.autostart_mode:
+            self._log("已随开机启动，正在检查配置和网络。")
         else:
-            self._log("程序已启动。首次使用请到“高级”页添加账号。")
+            self._log("程序已启动，正在检查网络。")
         self.after(200, self._drain_events)
         self.after(300, self._initial_check)
         self.after(900, self._maybe_autostart_watch)
@@ -174,7 +174,8 @@ class CyberLobsterGUI(tk.Tk):
         self.stop_button = ttk.Button(actions, text="停止守护", command=self._stop_watch, state="disabled")
         self.stop_button.grid(row=0, column=1, sticky="ew", padx=4)
         ttk.Button(actions, text="注销下线", command=self._logout_current).grid(row=0, column=2, sticky="ew", padx=4)
-        ttk.Button(actions, text="检测网络", command=self._check_network_async).grid(row=0, column=3, sticky="ew", padx=4)
+        self.check_button = ttk.Button(actions, text="检测网络", command=self._check_network_async)
+        self.check_button.grid(row=0, column=3, sticky="ew", padx=4)
 
         log_frame = ttk.LabelFrame(tab, text="运行日志", padding=8)
         log_frame.grid(row=2, column=0, sticky="nsew")
@@ -301,25 +302,25 @@ class CyberLobsterGUI(tk.Tk):
     def _insert_help(self, text: tk.Text) -> None:
         sections = [
             ("title", "CampusNet Guard 使用说明\n"),
-            ("section", "第一次使用，只做三件事\n"),
-            ("body", "1. 打开“高级”页，点击“添加账号”。\n"),
-            ("body", "2. 选择运营商，输入学号和密码，点击“保存并验证”。\n"),
-            ("body", "3. 回到“主页”，点击“开始守护”。之后断网会自动重连。\n\n"),
+            ("section", "第一次使用\n"),
+            ("body", "1. 先连学校 Wi-Fi 或网线，再点“高级 → 添加账号”。\n"),
+            ("body", "2. 核对学校的认证服务器，选与登录页相同的运营商，填学号和密码。点“保存并验证”会尝试真实登录，可能影响同账号的其他设备。\n"),
+            ("body", "3. 验证通过后，回“主页”点“检测网络”。需要自动重连再点“开始守护”，保持窗口运行。\n\n"),
             ("body", "想开机后无感运行：打开“设置”页，勾选“开机后自动运行并守护校园网”。配置正常时会自动守护，配置缺失时才弹出窗口提醒。\n\n"),
             ("section", "主页按钮是什么意思\n"),
             ("body", "开始守护：开启后台检测，断网后自动登录。\n"),
-            ("body", "停止守护：暂停自动检测，不再自动重连。\n"),
-            ("body", "注销下线：主动向校园网发送下线请求。\n"),
+            ("body", "停止守护：暂停自动重连，保留当前网络会话。\n"),
+            ("body", "注销下线：先停止守护再操作。共享网络时可能让其他人断网。\n"),
             ("body", "检测网络：只检查外网状态，不会登录账号。\n\n"),
-            ("section", "账号为什么在高级页\n"),
-            ("body", "大多数人只有一个校园网账号，不需要频繁切换。添加、切换、删除、测试登录都放在“高级”页，主页保持简单。\n\n"),
+            ("section", "如何测试或切换账号\n"),
+            ("body", "在“高级”选中账号，点“测试登录”会尝试真实登录。要切换账号，先停止守护，再选中账号点“设为当前”。\n\n"),
             ("section", "账号和密码保存在哪里\n"),
             ("body", "账号配置默认保存在当前系统用户的数据目录，不跟着程序走。\n"),
-            ("body", "密码不会明文保存；Windows 使用 DPAPI，Linux 使用当前用户的本地密钥保护。\n"),
+            ("body", "密码不会明文保存；Windows 使用 DPAPI，macOS 和 Linux 使用当前用户的本地密钥保护。\n"),
             ("body", "需要改保存位置时，打开“设置”页选择文件夹。普通用户一般不用改。\n\n"),
             ("section", "出问题先看这里\n"),
-            ("body", "日志提示“外网未连通”：可以直接点“开始守护”。\n"),
-            ("body", "日志提示“设备未注册”：通常是认证服务器或 portal 参数不一致，先确认学校登录页是否变了。\n"),
+            ("body", "未取得登录参数：若已能上网，等下次需要认证时再登录。若无法上网，先检查学校登录页。\n"),
+            ("body", "认证被拒绝：请先核对运营商、账号状态和在线设备上限。反馈时遮住账号、服务器和地址。\n"),
             ("body", "换电脑后不能读取密码：这是正常的安全保护，重新添加账号即可。\n"),
         ]
         for tag, content in sections:
@@ -371,7 +372,7 @@ class CyberLobsterGUI(tk.Tk):
         self.cfg.current_user_id = uid
         save_config(self.cfg)
         self._refresh_accounts()
-        self._log(f"已切换当前账号: {uid}")
+        self._log("已切换当前账号。")
 
     def _selected_tree_user_id(self) -> str:
         selection = self.accounts_tree.selection()
@@ -402,7 +403,7 @@ class CyberLobsterGUI(tk.Tk):
         self.cfg.remove_account(uid)
         save_config(self.cfg)
         self._refresh_accounts()
-        self._log(f"已删除账号: {uid}")
+        self._log("已删除账号。")
 
     def _open_add_account(self) -> None:
         AddAccountDialog(self, self._save_new_account)
@@ -416,7 +417,7 @@ class CyberLobsterGUI(tk.Tk):
 
         def work() -> None:
             try:
-                self._put_log(f"正在验证账号 {account.user_id}...")
+                self._put_log("正在验证账号…")
                 result = login_plain(
                     account.user_id,
                     account.password,
@@ -426,13 +427,13 @@ class CyberLobsterGUI(tk.Tk):
                     request_retries=2,
                 )
                 if not result.success:
-                    self.events.put(("account_failed", (dialog, error_text(result))))
+                    self.events.put(("account_failed", (dialog, login_failure(result, action="账号验证"))))
                     return
                 self.cfg.upsert_account(account)
                 save_config(self.cfg)
                 self.events.put(("account_saved", dialog))
-            except Exception as exc:
-                self.events.put(("account_failed", (dialog, f"{type(exc).__name__}: {exc}")))
+            except Exception:
+                self.events.put(("account_failed", (dialog, "验证或保存账号时出错，请检查设置后重试。")))
             finally:
                 self.worker_busy = False
 
@@ -445,7 +446,7 @@ class CyberLobsterGUI(tk.Tk):
             return
 
         if not self.cfg.auto_auth:
-            self._log("已开机启动，但自动守护未开启。")
+            self._log("已随开机启动，自动守护当前未开启。")
             self.iconify()
             return
 
@@ -454,7 +455,7 @@ class CyberLobsterGUI(tk.Tk):
             self.notebook.select(1)
             self.deiconify()
             self.lift()
-            self._log("开机自动守护未启动：账号配置不可用，请先在“高级”页添加或更新账号。")
+            self._log("开机自动守护未开启，请先到“高级”页添加或更新账号。")
             return
 
         self._start_watch()
@@ -467,7 +468,6 @@ class CyberLobsterGUI(tk.Tk):
             if self.autostart_mode:
                 self.deiconify()
                 self.lift()
-            self._log("请在“高级”页点击“添加账号”，保存验证后再回到主页开始守护。")
             return
         self._check_network_async()
 
@@ -482,13 +482,23 @@ class CyberLobsterGUI(tk.Tk):
         return account
 
     def _check_network_async(self) -> None:
+        if self._checking_network:
+            return
         account = self.cfg.get_current_account()
         portal_host = account.host if account else DEFAULT_HOST
+        timeout = float(self.timeout_var.get())
+        self._checking_network = True
+        self.check_button.configure(state="disabled", text="检测中…")
 
         def work() -> None:
-            online = check_connectivity(timeout=float(self.timeout_var.get()))
-            report = collect_network_environment_report(portal_host=portal_host)
-            self.events.put(("network", (online, report)))
+            try:
+                online = check_connectivity(timeout=timeout)
+                report = None if online else collect_network_environment_report(portal_host=portal_host)
+                self.events.put(("network", (online, report)))
+            except Exception:
+                self.events.put(("network_error", None))
+            finally:
+                self.events.put(("network_done", None))
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -502,7 +512,7 @@ class CyberLobsterGUI(tk.Tk):
         if not account or not password_available(account):
             messagebox.showerror("账号不可用", "账号不存在或密码不可读取。")
             return
-        self._run_login(account, label="验证")
+        self._run_login(account, label="测试登录")
 
     def _logout_current(self) -> None:
         account = self._current_account()
@@ -510,7 +520,7 @@ class CyberLobsterGUI(tk.Tk):
             return
 
         def work() -> None:
-            self._put_log(f"正在注销账号 {account.user_id}...")
+            self._put_log("正在注销下线…")
             result = logout_host(account.host)
             self.events.put(("logout", result))
 
@@ -524,7 +534,7 @@ class CyberLobsterGUI(tk.Tk):
 
         def work() -> None:
             try:
-                self._put_log(f"{label}账号 {account.user_id}...")
+                self._put_log("正在测试登录…")
                 result = login_account(account, max_session_attempts=1, request_retries=2)
                 self.events.put(("login", (label, result)))
             finally:
@@ -543,44 +553,51 @@ class CyberLobsterGUI(tk.Tk):
         self.start_button.configure(state="disabled")
         self.stop_button.configure(state="normal")
         self.status_var.set("状态: 守护中")
-        self._log("守护模式已启动。")
+        self._log(f"已开始守护，每 {max(3, int(self.interval_var.get()))} 秒检查一次网络，断网会自动重连。")
 
         self.watch_thread = threading.Thread(target=self._watch_loop, daemon=True)
         self.watch_thread.start()
 
-    def _stop_watch(self) -> None:
+    def _stop_watch(self, *, reason: str = "") -> None:
         self.stop_event.set()
         self.start_button.configure(state="normal")
         self.stop_button.configure(state="disabled")
         self.status_var.set("状态: 已停止")
-        self._log("守护模式已停止。")
+        self._log(reason or "已停止守护，断网后不再自动重连。")
 
     def _watch_loop(self) -> None:
+        previous_failure = ""
         while not self.stop_event.is_set():
             account = self.cfg.get_current_account()
             if not account or not password_available(account):
-                self.events.put(("watch_error", "账号不可用，请重新添加账号。"))
+                self.events.put(("watch_error", "当前账号无法读取，守护已停止，请到“高级”页重新添加账号。"))
                 break
 
             online = check_connectivity(timeout=float(self.timeout_var.get()))
             if online:
-                self.events.put(("watch_log", "网络正常。"))
+                if previous_failure:
+                    self.events.put(("watch_log", "网络已恢复正常，继续守护。"))
+                previous_failure = ""
             else:
-                self.events.put(("watch_log", "检测到断网，正在重连..."))
+                if not previous_failure:
+                    self.events.put(("watch_log", "检测到断网，正在尝试自动重连…"))
                 result = login_account(account, max_session_attempts=1, request_retries=2)
+                if not result.success and result.rejected:
+                    self.events.put(("watch_error", login_failure(result, watching=True)))
+                    break
                 if result.success:
                     if wait_online(check_connectivity, float(self.timeout_var.get())):
-                        self.events.put(("watch_log", "重连成功。"))
+                        self.events.put(("watch_log", "重连成功，网络已恢复。"))
+                        failure = ""
                     else:
-                        self.events.put(("watch_log", "认证已通过，但外网仍然不通。"))
-                elif result.rejected:
-                    self.events.put(("watch_error",
-                                     f"认证服务器拒绝登录: {error_text(result)}。"
-                                     "守护已停止，处理好账号问题后请手动重新开始守护。"))
-                    break
+                        failure = "登录已通过，但外网还没放行，稍后会继续检查。"
                 else:
-                    self.events.put(("watch_log", f"重连失败: {error_text(result, 80)}"))
+                    failure = login_failure(result, watching=True)
+                if failure and failure != previous_failure:
+                    self.events.put(("watch_log", failure))
+                previous_failure = failure
 
+            self.events.put(("watch_status", not previous_failure))
             wait = max(3, int(self.interval_var.get()))
             for _ in range(wait):
                 if self.stop_event.is_set():
@@ -626,13 +643,13 @@ class CyberLobsterGUI(tk.Tk):
         enable = bool(self.startup_var.get())
         try:
             if enable:
-                status = enable_startup(mode="gui")
+                enable_startup(mode="gui")
                 self.cfg.auto_start = True
                 self.cfg.auto_auth = True
                 self.auto_auth_var.set(True)
                 save_config(self.cfg)
                 self.startup_status_var.set("已开启。下次开机会自动启动并按配置守护校园网。")
-                self._log(f"开机自动守护已开启: {status.location}")
+                self._log("开机自动守护已开启。")
             else:
                 disable_startup()
                 self.cfg.auto_start = False
@@ -653,7 +670,7 @@ class CyberLobsterGUI(tk.Tk):
             self.storage_var.set(str(path))
             self.cfg = load_config()
             self._refresh_accounts()
-            self._log(f"账号配置保存位置已设置为: {path}")
+            self._log("账号配置保存位置已更新。")
             messagebox.showinfo("保存位置已设置", f"账号配置将保存到:\n{path}")
         except Exception as exc:
             messagebox.showerror("设置失败", str(exc))
@@ -663,7 +680,7 @@ class CyberLobsterGUI(tk.Tk):
         self.storage_var.set(str(path))
         self.cfg = load_config()
         self._refresh_accounts()
-        self._log(f"已恢复默认保存位置: {path}")
+        self._log("已恢复默认保存位置。")
 
     # ----- Event/log -----
 
@@ -683,38 +700,49 @@ class CyberLobsterGUI(tk.Tk):
                 event, payload = self.events.get_nowait()
                 if event == "log":
                     self._log(str(payload))
+                elif event == "network_done":
+                    self._checking_network = False
+                    self.check_button.configure(state="normal", text="检测网络")
+                elif event == "network_error":
+                    self._log("网络检测未完成，请稍后再试。")
                 elif event == "network":
                     if isinstance(payload, tuple):
                         online, report = payload
                     else:
                         online, report = bool(payload), None
-                    self.status_var.set("状态: 外网已连通" if online else "状态: 外网未连通")
-                    self._log("外网已连通。" if online else "外网未连通或被认证页拦截。")
-                    if report is not None:
-                        self._log("代理/VPN 兼容性检查：")
-                        for line in format_network_environment_lines(report):
+                    state = "外网已连通" if online else "外网未连通"
+                    self.status_var.set(f"{state}（{datetime.now():%H:%M:%S}）")
+                    lines = network_messages(online, report)
+                    if lines != getattr(self, "_last_network_lines", ()):
+                        for line in lines:
                             self._log(line)
+                        self._last_network_lines = lines
                 elif event == "login":
                     label, result = payload
+                    self._last_network_lines = ()
                     if result.success:
-                        msg = parse_response(result.body)
                         self.status_var.set(f"状态: {label}成功")
-                        self._log(f"{label}成功。{msg.get('message', '') if msg else ''}")
+                        self._log(f"{label}成功。")
                     else:
                         self.status_var.set(f"状态: {label}失败")
-                        self._log(f"{label}失败: {error_text(result)}")
+                        self._log(login_failure(result, action=label))
                 elif event == "logout":
+                    self._last_network_lines = ()
                     result = payload
                     if result.success:
-                        self._log("注销成功。")
+                        self._log("已注销下线。")
                         self.status_var.set("状态: 已注销")
                     else:
-                        self._log(f"注销失败: {result.error}")
+                        self._log("暂时无法确认是否已下线，请检查校园网连接。")
+                elif event == "watch_status":
+                    if not self.stop_event.is_set():
+                        state = "网络正常" if payload else "等待重连"
+                        self.status_var.set(f"守护中，{state}（{datetime.now():%H:%M:%S}）")
                 elif event == "watch_log":
+                    self._last_network_lines = ()
                     self._log(str(payload))
                 elif event == "watch_error":
-                    self._log(str(payload))
-                    self._stop_watch()
+                    self._stop_watch(reason=str(payload))
                 elif event == "watch_stopped":
                     self.start_button.configure(state="normal")
                     self.stop_button.configure(state="disabled")
@@ -723,13 +751,13 @@ class CyberLobsterGUI(tk.Tk):
                     dialog.destroy()
                     self.cfg = load_config()
                     self._refresh_accounts()
-                    self._log("账号已验证并保存。")
+                    self._log("账号验证通过，已保存。")
                     self.notebook.select(0)
                 elif event == "account_failed":
                     dialog, error = payload
                     dialog.set_busy(False)
                     messagebox.showerror("账号验证失败", str(error))
-                    self._log(f"账号验证失败: {error}")
+                    self._log(str(error))
         except queue.Empty:
             pass
         self.after(200, self._drain_events)

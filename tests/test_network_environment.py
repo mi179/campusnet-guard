@@ -50,6 +50,13 @@ Enabled        Connected      Dedicated        xray-tun
         self.assertIn("xray-tun", joined)
         self.assertFalse(any("wlan" in item.lower() for item in found))
 
+    def test_darwin_only_lists_names_from_headers(self):
+        text = ("utun0: flags=8051<UP> mtu 1380\n"
+                "    inet6 fe80::1%utun0 prefixlen 64 scopeid 0x10\n"
+                "en0: flags=8863<UP> mtu 1500\n"
+                "utun7: flags=8051<UP> mtu 1500\n")
+        self.assertEqual(find_suspicious_interfaces(lambda _: text, "darwin"), ("utun0", "utun7"))
+
     def test_collect_report_can_run_as_read_only_linux_check(self):
         commands = []
 

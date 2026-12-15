@@ -109,7 +109,7 @@ class TestGuardsStopOnRejection(TestCase):
             gui.CyberLobsterGUI._watch_loop(window)
         text = " ".join(str(e[1]) for e in events)
         self.assertNotIn("重连成功", text)
-        self.assertIn("外网仍然不通", text)
+        self.assertIn("外网还没放行", text)
 
 
 class TestFreshQueryAndNoReplay(TestCase):

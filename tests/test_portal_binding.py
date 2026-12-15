@@ -951,7 +951,7 @@ class TestDoctorAndGuiDirectRulePrompts(TestCase):
         self.assertIn("自动回退默认路由", ok_lines)
 
     @skipIf(gui is None, "tkinter 不可用")
-    def test_gui_network_event_logs_direct_rule_when_tun_bind_falls_back(self):
+    def test_gui_network_event_defers_direct_rule_until_failed_login(self):
         import queue
 
         report = collect_network_environment_report(
@@ -976,5 +976,109 @@ class TestDoctorAndGuiDirectRulePrompts(TestCase):
 
         full_log = "\n".join(logged)
         self.assertIn("utun4", full_log)
-        self.assertIn("不可用/将回退", full_log)
-        self.assertIn("IP-CIDR,172.16.54.18/32,DIRECT,no-resolve", full_log)
+        self.assertIn("无法指定物理网卡", full_log)
+        self.assertNotIn("DIRECT", full_log)
+        failure = network_login.LoginResult(success=False, error="连接失败")
+        with network_login.create_session(host="172.16.54.18") as session:
+            adapter = session.get_adapter("http://172.16.54.18")
+            adapter.state.record_fallback("绑定不可用", report.portal_binding.inspection.direct_rule_hint)
+            network_login._attach_binding_fallback_hint(session, "172.16.54.18", failure)
+        q.put(("login", ("测试登录", failure)))
+        gui.CyberLobsterGUI._drain_events(dummy_gui)
+        self.assertIn("IP-CIDR,172.16.54.18/32,DIRECT,no-resolve", logged[-1])
+
+
+class TestLivePortalTrace(TestCase):
+    def setUp(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from cyber_lobster import portal_trace
+
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "app-events.jsonl"
+        self.enter_trace = patch.object(portal_trace, "_path", None)
+        self.enter_trace.start()
+        self.addCleanup(self.enter_trace.stop)
+        portal_trace.enable(self.path.parent)
+        self.inspection = PortalRouteInspection(
+            host="portal.invalid", system_name="darwin", route_interface="utun7",
+            route_is_tun=True, bind_supported=True, bind_interface="en0", bind_interface_index=6,
+        )
+
+    def session(self, *sockets):
+        factory = MagicMock(side_effect=sockets)
+        adapter = PortalDirectHTTPAdapter(
+            host="portal.invalid", inspection=self.inspection, socket_factory=factory,
+            getaddrinfo_fn=lambda host, port, *_: [
+                (socket.AF_INET, socket.SOCK_STREAM, 0, "", ("192.0.2.1", port))],
+        )
+        session = requests.Session()
+        session.trust_env = False
+        session.mount("http://", adapter)
+        self.addCleanup(session.close)
+        return session
+
+    def events(self):
+        return [json.loads(line) for line in self.path.read_text().splitlines()]
+
+    def test_key_and_login_reuse_socket_with_no_secrets(self):
+        sock = FakeSocket()
+        sock.getsockname = lambda: ("192.0.2.4", 54444)
+        sock.getsockopt = MagicMock(return_value=6)
+        session = self.session(sock)
+        creds = PortalCredentials("private-student", "a" * 256, query_string="private-query")
+        with patch("sys.platform", "darwin"), patch("socket.if_indextoname", return_value="en0"), \
+             patch("urllib3.connectionpool.is_connection_dropped", return_value=False), \
+             patch.object(network_login, "detect_query_string", return_value=""):
+            session.post("http://portal.invalid/eportal/InterFace.do?method=pageInfo",
+                         data={"queryString": "private-query"}, headers={"Cookie": "private-cookie"})
+            result = network_login.login(creds, host="portal.invalid", session=session)
+        self.assertTrue(result.success)
+        rows = self.events()
+        self.assertEqual([e.get("op") for e in rows], [None, "key", "login", None])
+        self.assertEqual(rows[2]["mode"], "bound")
+        self.assertEqual(rows[2]["bound"], "en0")
+        self.assertEqual(rows[2]["source"], "192.0.2.4")
+        self.assertEqual(rows[3]["outcome"], "success")
+        sock.getsockopt.assert_called_with(socket.IPPROTO_IP, MACOS_IP_BOUND_IF)
+        for marker in ("private-", "a" * 64, "InterFace.do", "result\":"):
+            self.assertNotIn(marker, self.path.read_text())
+
+    def test_connect_fallback_reports_actual_socket(self):
+        failed = FakeSocket(connect_error=OSError("unreachable"))
+        fallback = FakeSocket()
+        fallback.getsockname = lambda: ("192.0.2.99", 55000)
+        fallback.getsockopt = lambda *args: bytes(4) if len(args) == 3 else 0
+        session = self.session(failed, fallback)
+        session.post("http://portal.invalid/eportal/InterFace.do?method=login")
+        row = self.events()[-1]
+        self.assertEqual((row["mode"], row["source"], row["bound"]),
+                         ("connect_failed", "192.0.2.99", "-"))
+        self.assertFalse(failed.sent_payloads)
+
+    def test_trace_write_failure_never_retries_post(self):
+        from cyber_lobster import portal_trace
+        sock = FakeSocket()
+        session = self.session(sock)
+        with patch.object(portal_trace, "_write", side_effect=OSError("disk full")), \
+             patch.object(network_login, "detect_query_string", return_value=""):
+            result = network_login.login(PortalCredentials("u", "a" * 256, query_string="qs"),
+                                         host="portal.invalid", session=session)
+        self.assertTrue(result.success)
+        self.assertEqual(b"".join(sock.sent_payloads).count(b"POST "), 1)
+
+    def test_no_query_is_not_a_login_post(self):
+        with patch.object(network_login, "detect_query_string", return_value=""):
+            result = network_login.login(PortalCredentials("u", "pw"), host="portal.invalid")
+        self.assertFalse(result.submitted)
+        self.assertEqual(self.events()[-1]["outcome"], "no_query")
+        self.assertFalse(any(e["kind"] == "app_request" for e in self.events()))
+
+    def test_windows_index_readback(self):
+        from cyber_lobster import portal_trace
+        with patch("sys.platform", "win32"):
+            for family, order in [(socket.AF_INET, "!I"), (socket.AF_INET6, "=I")]:
+                sock = FakeSocket(family)
+                sock.getsockopt = MagicMock(return_value=struct.pack(order, 19))
+                self.assertEqual(portal_trace._bound_iface(sock), "#19")
