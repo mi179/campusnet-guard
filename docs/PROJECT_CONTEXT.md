@@ -12,6 +12,8 @@
 - Python 包版本同时维护在 `pyproject.toml` 与 `src/cyber_lobster/__init__.py`
 - [双端测试记录与范围](../scripts/livetest/README-先看这个.md)包括 macOS 开启 v2rayN TUN 的自动启动与登录，以及 Windows 无活跃 TUN 时的手动启动与登录。两端均有门户确认成功和外网恢复证据。
 
+Windows Auto v4 曾将 IPv4 接口索引按相反字节序显示。摘要现在用登录当时的快照比对两种读法，只有唯一匹配时才显示名称。未捕获请求或匹配有歧义时，不根据外网状态推断登录出口。
+
 ## 已发布安装包
 
 | 平台 | 发布文件 | 说明 |
