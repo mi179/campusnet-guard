@@ -1,24 +1,26 @@
-# CampusNet Guard macOS 使用说明
+# Mac 安装和首次登录
 
-## 安装
+## 1. 判断芯片
 
-1. Apple Silicon（M1/M2/M3/M4/M5）下载 `campusnet-guard-macos-apple-silicon.dmg`。
-2. Intel Mac 下载 `campusnet-guard-macos-intel.dmg`。
-3. 打开 DMG，将 **CampusNet Guard** 拖入 **Applications**。
-4. 从“应用程序”中打开 CampusNet Guard。
+点屏幕左上角的苹果标志，打开 **关于本机**。在 [GitHub 下载页](https://github.com/mi179/campusnet-guard/releases/latest) 展开 **Assets**，根据这一行选择。
 
-## 首次打开的安全提示
+| 看到的文字 | 选择 |
+| --- | --- |
+| 芯片 Apple M 系列 | `campusnet-guard-macos-apple-silicon.dmg` |
+| 处理器 Intel | `campusnet-guard-macos-intel.dmg` |
 
-当前自动构建版本没有 Apple Developer ID 公证。若 macOS 阻止打开：
+只需一份 DMG 和同名的 `.sha256` 校验文件。Source code 是给开发者的。
 
-1. 在 Finder 的“应用程序”中找到 CampusNet Guard。
-2. 按住 Control 点击应用，选择“打开”。
-3. 在确认窗口中再次选择“打开”。
+## 2. 校验和打开
 
-请只使用 GitHub Releases 或项目官网提供的安装包，并核对对应的 SHA-256 文件。
+在“终端”输入 `shasum -a 256 `，末尾保留一个空格，将下载好的 DMG 拖入终端，按回车。将结果与同版本校验文件中的长串字符对照。不一致就停止。
 
-## 使用
+双击 DMG，将 **CampusNet Guard** 拖入 **应用程序**。推出磁盘映像，再从 Finder 的“应用程序”打开。这个步骤能让开机启动使用固定路径。自动构建的应用尚未公证。若系统阻止打开，请先核对来源和校验值，再按系统提示处理。有疑问时保留安全设置并联系维护者。
 
-首次运行进入“高级”页添加账号，验证成功后回到“主页”点击“开始守护”。在“设置”页可以开启登录后自动运行。
+## 3. 登录和守护
 
-配置默认保存在 `~/.config/cyber-lobster/config.json`，密码使用当前用户的本地密钥保护。
+1. 直接连校园 Wi-Fi 或校园网线。[核对学校认证地址和运营商](USER_GUIDE.md#登录前)。
+2. 看到 **验证并保存** 时，填学号、密码，选运营商，点该按钮。看到 **高级** 时，从 **高级 → 添加账号** 进入，填好后点 **保存并验证**。
+3. 等提示成功，再打开外部网页。要保持在线，勾选 **断线后自动重连** 或点 **主页 → 开始守护**。可最小化，退出程序会终止守护。
+
+若使用代理，看到虚拟网卡名称时先试正常登录。已经能上网就不用改设置。需要开机自动运行、找配置文件或排查故障时，请看[完整使用手册](USER_GUIDE.md)。只有参加诊断测试时才需要[监控脚本](../scripts/livetest/README-先看这个.md)。

@@ -1,16 +1,16 @@
 # CampusNet Guard 项目上下文
 
-> 更新日期：2026-10-22。本文给维护者和后续开发会话使用，记录当前真实状态、关键决策、已知限制和继续工作的入口。
+> 更新日期：2026-12-15。本文给维护者和后续开发会话使用，记录当前真实状态、关键决策、已知限制和继续工作的入口。
 
 ## 当前状态
 
-- 当前正式版本：`v0.1.6`
-- 正式发布页：<https://github.com/mi179/campusnet-guard/releases/tag/v0.1.6>
+- GitHub 最新正式标签为 `v0.1.7`，发布附件中 DEB 的包版本仍为 0.1.6。main 与该标签的界面和配置目录不同，参见[使用手册](USER_GUIDE.md)
+- 正式发布页：<https://github.com/mi179/campusnet-guard/releases/tag/v0.1.7>
 - 最新下载页：<https://github.com/mi179/campusnet-guard/releases/latest>
 - 当前支持的安装包：Windows x64、Debian/Ubuntu（架构无关 DEB）、macOS Apple Silicon、macOS Intel
 - OpenWrt / 爱快等软路由只支持在设备上用源码跑 CLI，没有 ipk 或其它路由安装包
 - Python 包版本同时维护在 `pyproject.toml` 与 `src/cyber_lobster/__init__.py`
-- 最近一次完整本地测试：101 项 `unittest` 通过
+- [双端测试记录与范围](../scripts/livetest/README-先看这个.md)包括 macOS 开启 v2rayN TUN 的自动启动与登录，以及 Windows 无活跃 TUN 时的手动启动与登录。两端均有门户确认成功和外网恢复证据。
 
 ## 已发布安装包
 
@@ -27,7 +27,7 @@ Linux 一键安装：
 curl -fsSL https://raw.githubusercontent.com/mi179/campusnet-guard/main/scripts/linux/install_deb.sh | bash
 ```
 
-macOS 自动构建包目前是临时签名，没有 Apple Developer ID 签名与公证。首次打开可能需要在 Finder 中按住 Control 点击应用并选择“打开”。
+macOS 自动构建包目前是临时签名，没有 Apple Developer ID 签名与公证。安装前先核对来源和同一版本的 SHA-256。
 
 ## 构建与发布入口
 
@@ -81,10 +81,11 @@ macOS 自动构建包目前是临时签名，没有 Apple Developer ID 签名与
 - `src/cyber_lobster/portal_binding.py` 已实现认证目标路由与出口接口只读查询：
   - 动态查询认证服务器 `host` 当前路由，识别 `utun`、`tun`、Wintun 等虚拟接口及 `198.18.0.0/15` Fake-IP 域名解析劫持，并在路由表中挑选可用物理网卡出口；Windows 通过 `Get-NetAdapter -Physical` 与 `Virtual`/`Status` 元数据校验物理网卡资格；
   - 认证请求与 `detect_query_string` 通过自定义 `PortalDirectHTTPAdapter` 按单次建连实际解析到的候选目标地址及地址族查询路由，并在建连前对 socket 绑定物理网卡：macOS `IP_BOUND_IF` / `IPV6_BOUND_IF`、Linux `SO_BINDTODEVICE`、Windows `IP_UNICAST_IF`（网络字节序）/ `IPV6_UNICAST_IF`（主机字节序）；
-  - `doctor` 与 GUI 的只读检查仅对未连接 socket 做本地绑定选项干跑（区分“本地选项测试通过”与“实际建连回退”）；实际绑定失败（如旧版 Linux 内核或受限容器/沙箱拒绝 `SO_BINDTODEVICE`、Fake-IP 劫持、或绑定物理口后 `connect` 不可达）时按候选地址自动回退系统默认路由，并在 `campusnet doctor`、GUI 网络检测与认证/探测失败提示中输出按当前 `host` 动态生成的 `DIRECT` 规则建议。
+  - `doctor` 与 GUI 的只读检查仅对未连接 socket 做本地绑定选项干跑（区分“本地选项测试通过”与“实际建连回退”）；实际绑定失败（如旧版 Linux 内核或受限容器/沙箱拒绝 `SO_BINDTODEVICE`、Fake-IP 劫持、或绑定物理口后 `connect` 不可达）时按候选地址自动回退系统默认路由。`campusnet doctor` 保留完整路由诊断。GUI 在离线时简要说明认证路径，登录或重连失败且发生回退时才给出按当前 `host` 生成的 `DIRECT` 建议。
 - `doctor` 会检测代理环境变量、常见 `tun`、`utun`、Wintun、Clash、sing-box、Xray 等虚拟接口以及认证目标路由与物理网卡绑定选项状态。
 - 全流程只读，绝不自动关闭代理、VPN、TUN，也绝不修改系统路由、DNS 或代理。
 - macOS、Linux、Windows 三平台路由识别、`setsockopt` 参数构造与绑定失败回退均已通过可注入替身的单元测试覆盖（无需真实网卡或改路由）。
+- 2026-12-15 已在 macOS 开启 v2rayN TUN 时验证。系统为认证服务器选择 `utun7`，App 取公钥和登录时的源网卡与内核绑定均为 `en0`，两次请求都没有回退。门户返回登录成功，随后外网恢复。第一次未取得认证参数时没有提交账号。这一轮未触发 Fake-IP 或绑定失败。
 
 ### 已知限制
 
@@ -96,7 +97,7 @@ macOS 自动构建包目前是临时签名，没有 Apple Developer ID 签名与
 
 ### 当前用户侧建议
 
-优先在代理客户端中把认证服务器配置为直连。默认示例：
+正常联网时无需改代理配置。若认证失败且诊断指出代理干扰，可在代理客户端中把认证服务器配置为直连。例如
 
 ```text
 IP-CIDR,172.16.54.18/32,DIRECT,no-resolve
@@ -104,20 +105,20 @@ IP-CIDR,172.16.54.18/32,DIRECT,no-resolve
 
 认证地址因学校而异，应以账号配置中的 `host` 为准，不应把示例地址硬编码成所有学校的规则。
 
-macOS 可检查实际出口：
+macOS 可用以下命令查看系统为该目标选择的路由。
 
 ```bash
 route -n get <认证服务器IP> | grep interface
 ```
 
-`utun*` 通常表示被 TUN 接管；物理 Wi-Fi/以太网接口表示直连。接口名不能在程序中固定假设为 `en0`。
+`utun*` 说明系统路由指向虚拟网卡。App 可以另外绑定物理接口，核对实际出口时要看本轮监控的登录请求源网卡和内核绑定。物理网卡名称随设备而异。
 
 ### 下一步验证建议
 
 “校园网强制直连”（路由诊断 + 三平台物理网卡 socket 绑定 + 失败回退与 `DIRECT` 提示 + 三平台可注入单测）与“联网探针禁代理”均已实现落地，保持默认安全且不修改任何系统全局设置：
 
 1. 在真实 macOS Shadowrocket / Clash TUN 与 Windows Wintun 校园网现场核验绑定直连与回退提示体验。
-2. 代理软件中的 `DIRECT` 规则仍应作为首选方案向用户提示，应用级 socket 绑定作为自动兜底。
+2. 复查正常联网时 GUI 是否保持简洁，绑定不可用且外网不通时是否给出有针对性的 `DIRECT` 提示。
 
 ## 安全与产品原则
 

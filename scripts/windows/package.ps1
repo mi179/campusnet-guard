@@ -24,6 +24,7 @@ New-Item -ItemType Directory -Force -Path $Stage | Out-Null
 Copy-Item -LiteralPath (Join-Path $Root 'docs\START_HERE_WINDOWS.txt') -Destination (Join-Path $Stage '0-先看我-使用说明.txt')
 Copy-Item -LiteralPath $Gui -Destination (Join-Path $Stage '1-点我启动-校园网守护.exe')
 Copy-Item -LiteralPath (Join-Path $Root 'docs\QUICK_START_WINDOWS.md') -Destination (Join-Path $Stage '2-快速使用指南.md')
+Copy-Item -LiteralPath (Join-Path $Root 'docs\USER_GUIDE.md') -Destination (Join-Path $Stage '3-详细使用手册.md')
 Copy-Item -LiteralPath $Cli -Destination (Join-Path $Stage '9-排障工具-不懂不用点.exe')
 Copy-Item -LiteralPath (Join-Path $Root 'docs\DISCLAIMER.md') -Destination (Join-Path $Stage '9-免责声明.md')
 

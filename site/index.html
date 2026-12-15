@@ -55,14 +55,6 @@
                     </a>
                 </div>
             </div>
-            <p class="mirror-note">
-                国内 Windows 镜像（文件名仍是 <code>campusnet-guard-windows.zip</code>，以 GitHub Releases 核对）：
-                <a href="https://wwbha.lanzoue.com/b01d716nwf">蓝奏云</a>（密码: 39vp）
-                ·
-                <a href="https://yun.139.com/shareweb/#/w/i/2w2KCnNR2MPzl">中国移动云盘</a>（提取码: igtu）
-                ·
-                <a href="https://cloud.189.cn/web/share?code=zeUzei2eIZz2">天翼云盘</a>（访问码: 7bn1）
-            </p>
         </section>
 
         <section class="features">
@@ -83,10 +75,10 @@
             <ol>
                 <li>下载 <code>campusnet-guard-windows.zip</code></li>
                 <li>解压，双击 <code>1-点我启动-校园网守护.exe</code></li>
-                <li>添加账号（运营商、学号、密码）</li>
-                <li>点击"开始守护"</li>
+                <li>核对学校的认证地址，选运营商、填学号和密码，再点“验证并保存”或“保存并验证”</li>
+                <li>确认可以上网，需要自动重连时勾选“断线后自动重连”或点“开始守护”</li>
             </ol>
-            <p class="note">首次运行可能触发 Windows SmartScreen，点击"更多信息" → "仍要运行"即可。</p>
+            <p class="note">首次运行可能触发 Windows SmartScreen，请先核对来源及同版本 SHA-256 校验值。</p>
 
             <h3>Linux（Debian / Ubuntu）</h3>
             <pre><code>curl -fsSL https://raw.githubusercontent.com/mi179/campusnet-guard/main/scripts/linux/install_deb.sh | bash</code></pre>
@@ -103,7 +95,7 @@
             <p>Windows 使用 DPAPI 保护密码，Linux 使用本地密钥保护密码；不会明文落盘，不会上传。</p>
 
             <h3>Windows 提示"未知发布者"？</h3>
-            <p>当前版本暂未进行代码签名。请只从官方 GitHub Releases 下载，并自行判断是否信任。点击"更多信息" → "仍要运行"即可。</p>
+            <p>当前版本暂未进行代码签名。请只从官方 GitHub Releases 下载，并自行判断是否信任。请先核对来源及同版本 SHA-256 校验值。</p>
 
             <h3>在线设备数量有限制？</h3>
             <p>这取决于学校网络策略，本工具无法改变。</p>

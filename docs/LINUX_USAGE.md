@@ -2,7 +2,7 @@
 
 CampusNet Guard（校园网守护）为 Debian/Ubuntu 提供带图形界面的 DEB 包，也支持源码运行。
 
-> `campusnet` 是推荐的 CLI 命令。`cyber-lobster` 是旧版本兼容命令，仍然可用。
+> 推荐使用 `campusnet`。如果你用的是桌面版，安装后运行 `campusnet-gui`，按[图形界面手册](USER_GUIDE.md)登录。
 
 ## 适用场景
 
@@ -22,16 +22,18 @@ CampusNet Guard（校园网守护）为 Debian/Ubuntu 提供带图形界面的 D
 
 ### 方式一：DEB 安装（桌面用户推荐）
 
+从 [GitHub 发布页](https://github.com/mi179/campusnet-guard/releases/latest) 下载 `campusnet-guard_all.deb` 和同名的 `.sha256`，在下载目录打开终端。先执行校验，输出 OK 后再安装。
+
 ```bash
-# 自动下载最新发布版并通过 APT 安装
-curl -fsSL https://raw.githubusercontent.com/mi179/campusnet-guard/main/scripts/linux/install_deb.sh | bash
+sha256sum -c campusnet-guard_all.deb.sha256
+sudo apt install ./campusnet-guard_all.deb
 ```
 
 也可以克隆源码后自行构建：
 
 ```bash
 bash scripts/linux/build_deb.sh
-sudo apt install ./dist/campusnet-guard_*_all.deb
+sudo apt install ./dist/campusnet-guard_all.deb
 ```
 
 安装后从应用菜单搜索“校园网守护”，或运行：
@@ -73,13 +75,13 @@ pip install -e .
 campusnet setup
 ```
 
-按提示选择运营商、输入学号和密码。密码输入时不会显示，这是正常的。
+先确认学校的认证地址。向导会尝试真实登录，可能影响同账号的其他设备。按提示选择运营商、输入学号和密码。密码输入时不会显示，这是正常的。
 
 > `campusnet add` 是 `setup` 的别名，效果相同。
 
 **认证服务器地址**：不同学校的认证服务器地址可能不同。添加账号时会提示确认，示例 `172.16.54.18`，请以学校网络中心提供的地址为准。
 
-密码会自动加密保存到 `~/.config/cyber-lobster/config.json`，使用本地密钥保护密码，配置文件权限 600。
+口令由本地密钥保护。使用 `campusnet storage` 查看当前配置路径，切勿上传配置或密钥。
 
 ## 查看账号
 
@@ -88,6 +90,8 @@ campusnet list
 ```
 
 ## 验证登录
+
+这会尝试用所选账号真实登录。如果只想排查网络，请先执行下一节的诊断。
 
 ```bash
 campusnet test
@@ -177,7 +181,7 @@ screen -ls
 
 ## systemd user service（高级用户）
 
-仓库提供 systemd user service 模板，但不会自动启用。高级用户可手动配置：
+DEB 已附带用户服务。先验证能登录，再运行 `systemctl --user enable --now campusnet-guard`，然后按第 4 步检查状态。不要同时运行另一份守护。以下第 1 至 3 步仅供源码用户使用。
 
 ### 1. 复制模板
 
@@ -235,20 +239,12 @@ campusnet logout
 campusnet --help
 ```
 
-## 密码存储
+## 密码存储与卸载
 
-Linux 下使用本地密钥保护密码，并设置配置文件权限为 600；安全性依赖当前用户目录权限：
-
-- 密钥文件：`~/.cyber_lobster_key`（32 字节随机密钥，权限 600）
-- 配置文件：`~/.config/cyber-lobster/config.json`（权限 600）
-- 安全性：密钥在同一用户下可读，对个人使用足够
-
-## 卸载
-
-1. 停止守护进程（Ctrl+C 或 systemctl stop）
-2. 删除项目目录：`rm -rf campusnet-guard`
-3. 删除配置文件：`rm -rf ~/.config/cyber-lobster`
-4. 删除密钥文件：`rm -f ~/.cyber_lobster_key`
+- 默认配置目录在下载版 v0.1.7 为 `~/.config/campusnet-guard`，在 main 为 `~/.config/cyber-lobster`。设置过 XDG_CONFIG_HOME 或自定义目录时以 `campusnet storage` 为准。
+- 先退出程序。已启用后台服务时运行 `systemctl --user disable --now campusnet-guard`。使用源码模板时再移除自己复制的服务文件。
+- DEB 用户执行 `sudo apt remove campusnet-guard`。源码用户可在确认不含个人文件后移除安装目录和虚拟环境。
+- 卸载不会自动清空用户数据。如要清除账号，先确认其他版本未使用这些文件，再移除对应配置。不要公开含账号的日志。
 
 ## 平台差异
 
