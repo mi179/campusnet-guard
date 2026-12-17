@@ -24,38 +24,43 @@
             <h2>⬇️ 下载</h2>
             <p>Windows、苹果芯片的 Mac、Debian / Ubuntu 都有安装包。国内网盘里的是新版，比 GitHub 上的 v0.1.7 新。</p>
 
-            <h3>国内蓝奏云（推荐，新版）</h3>
-            <p>
-                链接：<a href="https://wwbha.lanzoue.com/b01d716nwf">https://wwbha.lanzoue.com/b01d716nwf</a><br>
-                提取码：<code>39vp</code>（不用登录）
-            </p>
-            <p>每个系统一个 ZIP。<strong>下载后先核对外层 ZIP 的 SHA-256，一致再解压打开。</strong>对不上就停下，不要解压，也不要运行。</p>
+            <div class="primary-download">
+                <a href="https://wwbha.lanzoue.com/b01d716nwf" class="btn btn-primary btn-big">从蓝奏云下载（推荐，新版）</a>
+                <span class="pickup-code">提取码 <code>39vp</code></span>
+            </div>
+            <p class="note center">不用登录。每个系统一个 ZIP。Intel 芯片的 Mac 没有新版，请用下面的 GitHub v0.1.7。</p>
+
             <div class="download-grid">
                 <div class="download-card">
                     <h3>Windows 64 位</h3>
                     <p>网盘文件：<code>校园网守护-Windows.zip</code></p>
                     <p>全部解压，打开解压出来的文件夹，双击 <code>1-点我启动-校园网守护.exe</code>。不用装 Python。</p>
-                    <p class="note hash">SHA-256：<code>884302e41d9f06acff31eb7c73305371a0ba6445b7f52bdc65a162937a1ceda8</code></p>
                 </div>
                 <div class="download-card">
                     <h3>Mac 苹果芯片（M 系列）</h3>
                     <p>网盘文件：<code>校园网守护-Mac苹果芯.zip</code></p>
                     <p>解压后打开里面的 DMG，把程序拖进“应用程序”。</p>
                     <p class="note">原文件名是 <code>校园网守护-Mac苹果芯片.zip</code>，网盘少显示一个“片”字，内容一样。</p>
-                    <p class="note hash">SHA-256：<code>5d61b83b11cf9de354fa031a4a3e0a5a01440d07f80a85213ff0e33ee3731d6b</code></p>
                 </div>
                 <div class="download-card">
                     <h3>Debian / Ubuntu</h3>
                     <p>网盘文件：<code>校园网守护-Linux.zip</code></p>
                     <p>解压后安装里面的 DEB，再打开“校园网守护”，或者运行 <code>campusnet-gui</code>。</p>
-                    <p class="note hash">SHA-256：<code>0aa0499fd9f61a5c8a673d9b42ba7b5cb1f35e943432a4f38adb07bef711eafa</code></p>
                 </div>
                 <div class="download-card">
                     <h3>Mac Intel 芯片</h3>
                     <p><strong>这次没有 Intel 新版。</strong>Intel Mac 只能用 GitHub 上的 v0.1.7 旧版，见下面。</p>
                 </div>
             </div>
-            <p class="note">怎么核对 SHA-256，见仓库里的 <a href="https://github.com/mi179/campusnet-guard/blob/main/docs/MIRROR_DOWNLOADS.md">国内下载与校验</a>。</p>
+
+            <h3>下载后先核对 SHA-256</h3>
+            <p>核对的是网盘里外层 ZIP 的值。一致再解压打开；对不上就停下，不要解压，也不要运行。</p>
+            <ul class="hash-list">
+                <li>Windows：<code>884302e41d9f06acff31eb7c73305371a0ba6445b7f52bdc65a162937a1ceda8</code></li>
+                <li>Mac 苹果芯片：<code>5d61b83b11cf9de354fa031a4a3e0a5a01440d07f80a85213ff0e33ee3731d6b</code></li>
+                <li>Debian / Ubuntu：<code>0aa0499fd9f61a5c8a673d9b42ba7b5cb1f35e943432a4f38adb07bef711eafa</code></li>
+            </ul>
+            <p class="note">怎么核对，见仓库里的 <a href="https://github.com/mi179/campusnet-guard/blob/main/docs/MIRROR_DOWNLOADS.md">国内下载与校验</a>。</p>
 
             <h3>GitHub 旧版 v0.1.7（含 Intel Mac）</h3>
             <p>打开 <a href="https://github.com/mi179/campusnet-guard/releases/latest">GitHub 发布页</a>，展开 <strong>Assets</strong> 下载。不用下载 Source code。</p>

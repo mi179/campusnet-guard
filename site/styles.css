@@ -200,7 +200,36 @@ footer a:hover {
     text-align: left;
 }
 
-.hash code {
+.hash-list code {
     word-break: break-all;
     font-size: 0.8rem;
+}
+
+/* 下载区最上面的蓝奏云大按钮，提取码放旁边 */
+.primary-download {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem 1rem;
+    margin: 1rem 0 0.25rem;
+}
+
+.btn-big {
+    margin-top: 0;
+    padding: 1rem 2rem;
+    font-size: 1.15rem;
+}
+
+.pickup-code {
+    font-size: 1.1rem;
+    font-weight: 600;
+}
+
+.pickup-code code {
+    font-size: 1.1rem;
+}
+
+.center {
+    text-align: center;
 }
