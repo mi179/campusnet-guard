@@ -194,3 +194,13 @@ footer a {
 footer a:hover {
     text-decoration: underline;
 }
+
+/* 下载卡片里的校验值：长串不换行会撑破手机屏幕 */
+.download-card {
+    text-align: left;
+}
+
+.hash code {
+    word-break: break-all;
+    font-size: 0.8rem;
+}
