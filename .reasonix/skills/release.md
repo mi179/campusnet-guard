@@ -24,7 +24,7 @@ git log "$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' 2>/d
 
 README 已经存在，而且有中英两份。不要新建一份模板，也不要在 README 末尾追加「更新日志」章节；正式说明由 GitHub Release 生成。
 
-若这次改了用户能看到的行为、命令或安装包名字，按 [doc-guard.md](doc-guard.md) 更新 `README.md` 和 `README.zh.md`。同时改 `docs/PROJECT_CONTEXT.md` 里的当前版本和发布约定。
+若这次改了用户能看到的行为、命令或安装包名字，按 [doc-guard.md](doc-guard.md) 更新 `README.md` 和 `README.en.md`。同时改 `docs/PROJECT_CONTEXT.md` 里的当前版本和发布约定。
 
 特性说明只写代码里还有的行为。命令表必须和 `src/cyber_lobster/cli.py` 的 `build_parser()` 一致。
 
@@ -44,7 +44,7 @@ README 已经存在，而且有中英两份。不要新建一份模板，也不�
 标签打在已经进入 `main` 的提交上。只暂存这次发布相关的文件。不要提交 `config.json`、密钥、抓包或真实校园账号。
 
 ```bash
-git add src/cyber_lobster/__init__.py pyproject.toml README.md README.zh.md docs/PROJECT_CONTEXT.md
+git add src/cyber_lobster/__init__.py pyproject.toml README.md README.en.md docs/PROJECT_CONTEXT.md
 git commit -m "chore: release vX.Y.Z"
 git tag vX.Y.Z
 git push origin vX.Y.Z

@@ -11,7 +11,7 @@ description: 文档卫士 — 代码变更后比对中英文 README，过期就�
 
 ```bash
 git diff HEAD --name-only
-git diff HEAD -- README.md README.zh.md | head -80
+git diff HEAD -- README.md README.en.md | head -80
 ```
 
 同时记下这次对话里已经改过的文件。
@@ -20,8 +20,10 @@ git diff HEAD -- README.md README.zh.md | head -80
 
 两份都要读：
 
-- `README.md`（英文，仓库首页）
-- `README.zh.md`（简体中文）
+- `README.md`（简体中文，仓库首页）
+- `README.en.md`（英文）
+
+`README.zh.md` 只是跳转页，指向上面两份，不用改。
 
 重点看这些还存在的章节，不要去找已经删掉的「核心特性表格 / 菜单展示 / 工作流程图 / README 更新日志」：
 
@@ -53,6 +55,6 @@ git diff HEAD -- README.md README.zh.md | head -80
 
 ### 步骤 4：改或不动
 
-文档已过期：改正 `README.md` 和 `README.zh.md` 里过期的句子，缺的功能补上，版本号两边对齐。然后说明改了哪几处。
+文档已过期：改正 `README.md` 和 `README.en.md` 里过期的句子，缺的功能补上，版本号两边对齐。然后说明改了哪几处。
 
 文档完美同步：不改文件，直接说明代码和说明书一致。
